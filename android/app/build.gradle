@@ -16,8 +16,30 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // Release signing comes from outside the repository, never from committed files: either android/keystore.properties
+    // (git-ignored; keys storeFile, storePassword, keyAlias, keyPassword) or the environment variables
+    // AYAHFLOW_KEYSTORE, AYAHFLOW_KEYSTORE_PASSWORD, AYAHFLOW_KEY_ALIAS, AYAHFLOW_KEY_PASSWORD.
+    // With neither, a release build still compiles and is left unsigned (see docs/RELEASE-SIGNING.md).
+    def signingProps = new Properties()
+    def signingFile = rootProject.file('keystore.properties')
+    if (signingFile.exists()) { signingFile.withInputStream { signingProps.load(it) } }
+    def signingValue = { String key, String env -> signingProps.getProperty(key) ?: System.getenv(env) }
+    def releaseStore = signingValue('storeFile', 'AYAHFLOW_KEYSTORE')
+    def hasReleaseSigning = releaseStore && signingValue('storePassword', 'AYAHFLOW_KEYSTORE_PASSWORD') && signingValue('keyAlias', 'AYAHFLOW_KEY_ALIAS') && signingValue('keyPassword', 'AYAHFLOW_KEY_PASSWORD')
+    signingConfigs {
+        if (hasReleaseSigning) {
+            release {
+                storeFile rootProject.file(releaseStore)
+                storePassword signingValue('storePassword', 'AYAHFLOW_KEYSTORE_PASSWORD')
+                keyAlias signingValue('keyAlias', 'AYAHFLOW_KEY_ALIAS')
+                keyPassword signingValue('keyPassword', 'AYAHFLOW_KEY_PASSWORD')
+            }
+        }
+    }
     buildTypes {
         release {
+            if (hasReleaseSigning) { signingConfig signingConfigs.release }
+            // Code shrinking stays off until an optimized build has been run and tested on a device (docs/RELEASE-SIGNING.md).
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

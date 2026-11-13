@@ -9,3 +9,7 @@ android/.gradle/
 android/local.properties
 ios/App/Pods/
 vendor/
+
+# Android release signing: local only, never committed
+*.jks
+keystore.properties
