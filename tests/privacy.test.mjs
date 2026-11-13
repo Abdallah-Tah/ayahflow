@@ -2,12 +2,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { audioUrl } from '../www/js/data.js';
+import { audioUrl, QURAN_RECITERS, SURAH_RECITERS, surahAudioUrl } from '../www/js/data.js';
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
 test('Every download host is named in the policy', () => {
     const policy = read('public/privacy.html');
-    const hosts = new Set([new URL(audioUrl(1, 1)).host]);
+    const hosts = new Set([...QURAN_RECITERS.map(r => new URL(audioUrl(1, 1, r.id)).host), ...SURAH_RECITERS.map(r => new URL(surahAudioUrl(1, r.id)).host)]);
     for (const m of read('content/athan/online.json').matchAll(/https:\/\/([a-z0-9.-]+)\//g)) if (m[1].startsWith('cdn.')) hosts.add(m[1]);
     assert.ok(hosts.size >= 2);
     for (const h of hosts) assert.ok(policy.includes(h), `${h} is not in public/privacy.html`);

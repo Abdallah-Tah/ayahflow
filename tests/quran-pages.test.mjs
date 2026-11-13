@@ -239,7 +239,7 @@ test('Reading place on a page that scrolls: kept when the page is redrawn or ref
     // WebKit's showModal() scrolls the page (seen in the iOS 18.6 simulator: 296 → 212 px); every reader sheet puts it back.
     const sheet = app.slice(app.indexOf('function openSheet'), app.indexOf('const readingThemeResolved'));
     assert.match(sheet, /if \(surface && surface\.scrollTop !== top\) surface\.scrollTop = top;/);
-    assert.equal((app.match(/openSheet\(d[,)]/g) ?? []).length, 3, 'the verse menu, reading settings and jump sheets');
+    assert.equal((app.match(/openSheet\(d[,)]/g) ?? []).length, 4, 'the verse menu, reading settings, reciter and jump sheets');
     assert.ok(!/if \(!d\.open\) d\.showModal\(\);\n/.test(app.replace(sheet, '')), 'no reader sheet opens around it');
     const sheets = app.slice(app.indexOf('function sheetActions'), app.indexOf('/** Tajweed colours switch'));
     assert.ok(!/d\.close\(\)/.test(sheets), 'reading settings and jump close through closeSheet, which keeps the place');

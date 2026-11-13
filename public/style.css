@@ -712,3 +712,4 @@ html[data-theme=light] :is(.lesson-card,.lesson-example,.question-ayah,.option,.
 [dir] .prayer-day.has-art:not(.empty){background:var(--hero-fill)}
 .prayer-day[data-art=dhuhr_daylight]{--art-scrim:.42}.prayer-day[data-art=asr_afternoon]{--art-scrim:.3}
 @media (orientation:landscape) and (max-height:500px){.prayer-day.has-art{padding-top:14%}.prayer-day .art-window{aspect-ratio:5.4}.art-hero{min-height:120px}}
+.rc-row{display:flex;align-items:center}

@@ -17,9 +17,9 @@ const v28 = () => {
 };
 
 test('v28 saves move to v29: the step settings are dropped and every other field is kept as it was', () => {
-    assert.equal(STATE_VERSION, 29);
+    assert.equal(STATE_VERSION, 30);
     const old = v28(), m = validateState(JSON.parse(JSON.stringify(old)));
-    assert.equal(m.version, 29); assert.equal('health' in m, false);
+    assert.equal(m.version, 30); assert.equal('health' in m, false);
     const { version: _a, ...rest } = m, { version: _b, health: _c, ...before } = old;
     assert.deepEqual(rest, before, 'progress, counts, bookmarks and settings are untouched');
 });
@@ -29,7 +29,7 @@ test('Old backups import whatever their step settings held, even ones the old va
         const s = v28(); s.version = 27; if (health === undefined) delete s.health; else s.health = health;
         delete s.hifz; delete s.daysOff;
         const m = validateState(JSON.parse(JSON.stringify(s)));
-        assert.equal(m.version, 29); assert.equal('health' in m, false); assert.equal(m.xp, 120); assert.deepEqual(m.counts, s.counts);
+        assert.equal(m.version, 30); assert.equal('health' in m, false); assert.equal(m.xp, 120); assert.deepEqual(m.counts, s.counts);
     }
     // A current save round-trips and its export carries no step field.
     const now = validateState(JSON.parse(JSON.stringify(initialState())));
