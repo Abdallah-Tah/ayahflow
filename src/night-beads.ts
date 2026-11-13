@@ -111,13 +111,12 @@ export function stepChoice<T>(list: readonly T[], current: T, by: number): T { c
  * the far strand dips in an S under the count, and the right arm coils before coming back down. Nothing here is a
  * circle or an ellipse, and the two sides are different. */
 const DRAPE: readonly (readonly [number, number, number])[] = [
-    [.5, .84, 2], [.42, .89, 2], [.33, .97, 2], [.22, 1, 2], [.13, .9, 2], [.09, .74, 2], [.09, .62, 2],
-    [.14, .52, 3], [.24, .52, 3], [.28, .63, 3], [.21, .72, 3], [.1, .69, 3], [.04, .56, 1],
-    [.05, .4, 1], [.1, .27, 1], [.18, .19, 1], [.26, .28, 1], [.31, .46, 1], [.4, .63, 1], [.51, .69, 1], [.62, .64, 1],
-    [.69, .5, 1], [.75, .32, 1], [.84, .19, 1], [.93, .24, 1], [.97, .37, 1], [.95, .5, 1],
-    [.88, .6, 2], [.8, .64, 2], [.77, .55, 2], [.84, .48, 3], [.93, .54, 3], [.96, .67, 3],
-    [.93, .8, 3], [.86, .95, 3], [.75, 1, 3], [.65, .94, 3], [.57, .87, 3]
-];
+    [.52, .86, 3], [.42, .93, 3], [.3, .975, 3], [.18, .955, 3], [.09, .86, 3], [.055, .71, 3],
+    [.11, .55, 3], [.25, .45, 3], [.41, .49, 3], [.49, .63, 3], [.41, .78, 4], [.25, .8, 4], [.13, .69, 4],
+    [.07, .5, 2], [.1, .33, 2], [.19, .21, 2], [.3, .2, 2], [.37, .33, 1], [.47, .45, 1], [.57, .43, 1], [.64, .31, 1],
+    [.72, .2, 1], [.84, .16, 1], [.93, .25, 1], [.95, .39, 1], [.92, .48, 1], [.85, .52, 2], [.78, .49, 2], [.77, .41, 2],
+    [.84, .38, 2], [.91, .44, 3], [.955, .6, 3], [.93, .76, 3], [.84, .89, 3], [.73, .955, 3], [.62, .925, 3]
+]
 export interface Pt { x: number; y: number; z: number }
 /** The strand's resting line, `samples` points round the closed curve through DRAPE, fitted to a w × h box. */
 export function drapeLine(w: number, h: number, samples = 900): Pt[] {
@@ -135,7 +134,7 @@ export function drapeLine(w: number, h: number, samples = 900): Pt[] {
 const JOIN_Y = drapeLine(1, 1, 90)[0]!.y;
 /** Room on the cord, in bead radii: where the ends meet the head bead, per bead (times its length along the cord), per
  * divider, and the slack left over to pull beads across (in beads). */
-const JOIN = 1.1, PB = 2.06, PS = 3.4, SLACK = 1.7;
+const JOIN = 1.1, PB = 2.06, PS = 3.8, SLACK = 1.7;
 /** The bead radius that fills a loop of length `len` with `beads` beads, `marks` dividers and the slack. */
 export function beadRadius(len: number, beads: number, marks: number, along = 1): number { return len / (JOIN * 2 + PB * along * (beads + SLACK) + PS * marks); }
 
@@ -159,7 +158,7 @@ const DESIGNS: Record<NightDesign, Design> = {
     crystal: { stops: [['#ffffff', .42], ['#e6f0f4', .16], ['#c7d8df', .14], ['#92a9b3', .46]], light: ['#ffffff', .22], rim: '#5e7680', fx: 'cracks', gloss: 1, metal: 'silver', tass: ['#7f8a90', '#e9eef0', '#ffffff'] },
     smoky: { stops: [['#d9cfc2', .55], ['#8a7a68', .42], ['#54483b', .5], ['#2a231c', .8]], light: ['#e8d8c0', .2], rim: '#1c1712', fx: 'wisps', gloss: .9, metal: 'bronze', tass: ['#4f3f2c', '#b9a079', '#dcc8a3'] },
     rose: { stops: [['#ffe9ee', .75], ['#f4bccb', .48], ['#d88ea4', .46], ['#9c5a70', .7]], light: ['#fff0f3', .3], rim: '#7c4258', fx: 'cloud', gloss: .9, metal: 'rose', tass: ['#a4687c', '#f6cfd9', '#ffeef2'] },
-    emerald: { stops: [['#86d3a6', .97], ['#227d52', .97], ['#0f4f32', .98], ['#03231a', .99]], light: ['#7fd9a6', .28], rim: '#021a12', fx: 'cloud', gloss: 1, metal: 'gold', tass: ['#082c1d', '#1d6646', '#4f9c74'] },
+    emerald: { stops: [['#6cc493', .98], ['#17683f', .98], ['#0a3f27', .99], ['#021710', 1]], light: ['#7fd9a6', .3], rim: '#010f0a', fx: 'cloud', gloss: 1, metal: 'gold', tass: ['#082c1d', '#1d6646', '#4f9c74'] },
     sapphire: { stops: [['#b6d0ff', 1], ['#3f6fc4', 1], ['#1c3d86', 1], ['#0a1b46', 1]], light: ['#7ea8ff', .55], rim: '#050e2b', fx: 'silk', gloss: 1, metal: 'silver', tass: ['#162c5e', '#6c93dd', '#b5cdf7'] },
     pearl: { stops: [['#fffef8', 1], ['#f1eadc', 1], ['#d4cab6', 1], ['#958b79', 1]], light: ['#ffffff', .25], rim: '#6f6656', fx: 'lustre', gloss: .75, metal: 'champagne', tass: ['#a89a78', '#f5ecd2', '#fffbe9'] },
     turquoise: { stops: [['#c0f3ea', 1], ['#4cbcae', 1], ['#23887f', 1], ['#0d4844', 1]], light: ['#b7f5ea', .25], rim: '#07302d', fx: 'matrix', gloss: .55, metal: 'silver', tass: ['#14605a', '#6fd6c8', '#c5f4ec'] },
@@ -325,7 +324,7 @@ interface Thread { x0: number; x1: number; end: number; loose: number; f: number
 interface ThreadGroup { colour: string; alpha: number; width: number; threads: Thread[] }
 function makeThreads(D: Design, seed: number): ThreadGroup[] {
     const T = D.tass, rnd = mk(seed);
-    const make = (n: number): Thread[] => Array.from({ length: n }, () => { const u = rnd() * 2 - 1; return { x0: u * 10.5, x1: u * 31 + (rnd() - .5) * 2.4, end: 190 + rnd() * 13, loose: rnd(), f: 1.1 + rnd() * 1.9, p: rnd() * 6.283 }; });
+    const make = (n: number): Thread[] => Array.from({ length: n }, () => { const u = rnd() * 2 - 1; return { x0: u * 14, x1: u * 31 + (rnd() - .5) * 2.4, end: 190 + rnd() * 13, loose: rnd(), f: 1.1 + rnd() * 1.9, p: rnd() * 6.283 }; });
     // Outer threads fall in shade, as on a round tassel.
     const sorted = make(320).sort((a, b) => Math.abs(a.x1) - Math.abs(b.x1));
     return [
@@ -429,7 +428,7 @@ function sized(design: NightDesign, shape: NightShape, r: number, headScale: num
     const key = `${design}-${shape}-${r.toFixed(2)}-${headScale.toFixed(3)}-${d}`, have = sizedCache.get(key);
     if (have) return have;
     if (sizedCache.size >= 6) sizedCache.clear();
-    const A = art(design, shape), bead = 90 * r / R, sepSize = 90 * r * 1.62 / R, headW = 76 * headScale, headH = 140 * headScale;
+    const A = art(design, shape), bead = 90 * r / R, sepSize = 90 * r * 1.85 / R, headW = 76 * headScale, headH = 140 * headScale;
     const made = { beads: A.beads.map(s => shrink(s.c, bead * d, bead * d)), sep: shrink(A.sep.c, sepSize * d, sepSize * d), head: shrink(A.head.c, headW * d, headH * d), bead, sepSize, headW, headH };
     sizedCache.set(key, made);
     return made;
@@ -517,7 +516,7 @@ function paintScene(g: G, name: SkyName, w: number, h: number, d: number, img: H
 }
 /** The count's frame: an emerald arch with a gold border, its inner line filling in gold as the round goes on. */
 function ornament(g: G, cx: number, cy: number, size: number, progress: number): void {
-    const W = size * .47, H = size * .55;
+    const W = size * .52, H = size * .6;
     const shape = (k: number) => {
         const w = W * k, hh = H * k;
         g.beginPath(); g.moveTo(cx, cy - hh);
@@ -537,7 +536,9 @@ function ornament(g: G, cx: number, cy: number, size: number, progress: number):
     g.restore();
     const gold = g.createLinearGradient(cx - W, cy - H, cx + W, cy + H);
     gold.addColorStop(0, '#f6e3a6'); gold.addColorStop(.35, '#b98a3a'); gold.addColorStop(.6, '#f2d68d'); gold.addColorStop(1, '#8a6424');
-    g.strokeStyle = gold; g.lineWidth = 3.2; shape(1); g.stroke();
+    g.strokeStyle = gold; g.lineWidth = 3.4; shape(1); g.stroke();
+    g.strokeStyle = 'rgba(239,210,140,.55)'; g.lineWidth = 1; shape(1.07); g.stroke();
+    g.fillStyle = gold; for (const k of [-1, 1]) { g.beginPath(); g.arc(cx + k * W * 1.07, cy + H * .12, 2.6, 0, 7); g.fill(); }
     g.strokeStyle = 'rgba(217,187,121,.3)'; g.lineWidth = 1.4; shape(.9); g.stroke();
     if (progress > 0) { // the inner line, starting at the top of the arch, goes round as the count rises
         const len = (W + H) * .9 * 3.1;
@@ -585,7 +586,7 @@ function fit(): void {
     ring.style.marginTop = `${m0 + lift}px`;
     const ringAt = { x: rb.left - box0.left + rb.width / 2, y: rb.top - box0.top + rb.height / 2 + lift, size };
     const lowest = Math.min(foot.getBoundingClientRect().top, stage.querySelector('.night-motion')?.getBoundingClientRect().top ?? Infinity);
-    const below = box0.bottom - lowest + HANG + 14, top = ringAt.y - size * .5, st = frame.strand, along = SHAPES[frame.shape].sx;
+    const below = box0.bottom - lowest + HANG * 1.08, top = ringAt.y - size * .5, st = frame.strand, along = SHAPES[frame.shape].sx;
     let h = Math.max(size * 1.2, (box0.height - below - top) / JOIN_Y);
     const w = Math.min(box0.width - 36, 560), key = `${box0.width}-${top}-${h}-${st.beads}-${st.marks.join('.')}-${along}`;
     if (layout?.key !== key) {
@@ -656,10 +657,10 @@ function drawStrand(now: number, dt = 0): void {
     // Where each piece is now: its place on the cord, the slack it has still to cross, and its own spring.
     const placed = L.items.map((it, i) => {
         const slot = slots[i]!, drift = still ? 0 : Math.sin(windClock * slot.f + slot.p);
-        const pull = still ? { along: 0, off: 0 } : pullOffset(i, now, pulls, pitch, r);
+        const pull = still ? { along: 0, off: 0, tight: 0 } : pullOffset(i, now, pulls, pitch, r);
         const s = it.base + L.slack * crossing(it.k, shown) + pull.along + (chain.a[i]! + (still ? 0 : slot.a + drift * .25)) * scale;
         const q = at(L, s), off = pull.off + (chain.n[i]! + (still ? 0 : slot.n + drift * .35)) * scale;
-        return { it, x: q.x + Math.sin(q.a) * off, y: q.y - Math.cos(q.a) * off, a: q.a + (still ? 0 : slot.tilt), z: q.z };
+        return { it, x: q.x + Math.sin(q.a) * off, y: q.y - Math.cos(q.a) * off, a: q.a + (still ? 0 : slot.tilt), z: q.z, tight: pull.tight };
     });
     if (dt > 0) { // the bead crossing keeps tugging on its neighbours while it moves
         const vs = (shown - lastShown) * L.slack / dt, dvs = vs - lastVs, moving = L.items.findIndex(it => !it.sep && it.k === Math.max(1, Math.ceil(shown)));
@@ -675,14 +676,14 @@ function drawStrand(now: number, dt = 0): void {
         g.fillStyle = sh; g.fillRect(p.x - rr2, p.y - rr2 * .5, rr2 * 2.6, rr2 * 2.4);
     }
     // Cord and pieces, lowest layer first, so a strand that crosses another lies over it.
-    const J = L.join, nominal = PB * r * SHAPES[f.shape].sx * 1.12, route = [{ x: J.x, y: J.y, z: placed[0]?.z ?? 2 }, ...placed, { x: J.x, y: J.y, z: placed[placed.length - 1]?.z ?? 2 }];
+    const J = L.join, nominal = PB * r * SHAPES[f.shape].sx * 1.12, route = [{ x: J.x, y: J.y, z: placed[0]?.z ?? 2, tight: 0 }, ...placed, { x: J.x, y: J.y, z: placed[placed.length - 1]?.z ?? 2, tight: 0 }];
     const ops: { z: number; draw: () => void }[] = [];
     for (let i = 1; i < route.length; i++) {
-        const p = route[i - 1]!, q = route[i]!, dist = Math.hypot(q.x - p.x, q.y - p.y), sag = Math.max(0, dist - nominal) * .5;
+        const p = route[i - 1]!, q = route[i]!, dist = Math.hypot(q.x - p.x, q.y - p.y), taut = Math.max(p.tight, q.tight), sag = Math.max(0, dist - nominal) * .5 * (1 - taut);
         ops.push({ z: Math.min(p.z, q.z) - .001, draw: () => {
             g.beginPath(); g.moveTo(p.x, p.y); g.quadraticCurveTo((p.x + q.x) / 2, (p.y + q.y) / 2 + sag, q.x, q.y);
             g.strokeStyle = 'rgba(20,14,6,.95)'; g.lineWidth = Math.max(1.3, r * .26); g.stroke();
-            g.strokeStyle = 'rgba(226,196,136,.6)'; g.lineWidth = Math.max(.5, r * .09); g.stroke();
+            g.strokeStyle = `rgba(236,206,146,${(.6 + .4 * taut).toFixed(2)})`; g.lineWidth = Math.max(.5, r * .09); g.stroke();
         } });
     }
     const last = Math.round(shown);
@@ -704,7 +705,7 @@ function drawStrand(now: number, dt = 0): void {
     if (f.strand.ending) halo(g, 0, L.head * .48, L.head * .42, (ended ? .35 : 0) + (still ? 0 : .65 * glowAt(endedAt, now, 1400)));
     const tl = HANG - L.head - 2, tsh = g.createRadialGradient(6, L.head + tl * .55, 0, 6, L.head + tl * .55, tl * .6);
     tsh.addColorStop(0, 'rgba(0,10,5,.45)'); tsh.addColorStop(1, 'rgba(0,10,5,0)'); g.fillStyle = tsh; g.fillRect(-tl * .6, L.head, tl * 1.3, tl * 1.2);
-    g.save(); g.translate(0, (HEAD_H - 9) * hk); g.scale(tl * 1.05 / 62, tl / 60); g.translate(0, -139);
+    g.save(); g.translate(0, (HEAD_H - 9) * hk); g.scale(tl * 1.2 / 62, tl / 60); g.translate(0, -139);
     drawTassel(g, A(f).threads, swing, windClock);
     g.restore();
     g.drawImage(P.head, -P.headW / 2, -3 * hk, P.headW, P.headH);
@@ -720,17 +721,21 @@ function pullAt(k: number): void {
     pulls.push({ m, t0: performance.now() });
     if (pulls.length > 6) pulls.shift();
 }
-/** How far piece `i` is pulled along the cord (px) and lifted off its line (px) by the recent taps, at time `now`. */
-export function pullOffset(i: number, now: number, list: readonly { m: number; t0: number }[], pitch: number, r: number): { along: number; off: number } {
-    let along = 0, off = 0;
+/** How far piece `i` is pulled along the cord (px) and lifted off its line (px) by the recent taps at time `now`, and how
+ * taut the cord beside it is (0 slack, 1 tight). Neighbours slide towards the bead being pulled and spring back; a ripple
+ * and a slow flex of the loop run out along the strand. */
+export function pullOffset(i: number, now: number, list: readonly { m: number; t0: number }[], pitch: number, r: number): { along: number; off: number; tight: number } {
+    let along = 0, off = 0, tight = 0;
     for (const p of list) {
         const t = (now - p.t0) / 1000, d = i - p.m, ad = Math.abs(d);
         if (t < 0 || t > 1.2) continue;
-        if (d && ad <= 10) along += (d > 0 ? -1 : .8) * .5 * pitch * Math.exp(-ad / 3) * 1.6 * Math.exp(-t / .2) * Math.sin(t * 12);
+        if (d && ad <= 12) along += (d > 0 ? -1 : .8) * .7 * pitch * Math.exp(-ad / 3.5) * 1.6 * Math.exp(-t / .25) * Math.sin(t * 10);
+        if (ad <= 6) tight = Math.max(tight, Math.exp(-ad / 4) * Math.exp(-t / .3));
         const tt = t - ad * .03;
         if (tt > 0 && ad <= 24) off += r * .6 * Math.exp(-ad / 7) * Math.sin(tt * 16) * Math.exp(-tt / .28);
+        if (tt > 0 && ad <= 25) off += r * .8 * Math.sin(Math.PI * (d + 25) / 50) * Math.sin(tt * 8) * Math.exp(-tt / .22);
     }
-    return { along, off };
+    return { along, off, tight: Math.min(1, tight) };
 }
 const A = (f: NightFrame) => art(f.design, f.shape);
 function frameLoop(now: number): void {

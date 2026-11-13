@@ -594,7 +594,7 @@ html[data-quran-font=amiri]{--quran-face:'AyahFlow Quran Amiri'}html[data-quran-
 .night-ring.no-heart .night-num{inset:0;justify-content:center}.night-ring.no-heart .night-num b{font-size:56px}
 .night-foot{position:absolute;z-index:2;inset-inline:18px;bottom:calc(18px + var(--safe-bottom,0px));display:flex;justify-content:space-between;align-items:flex-end;pointer-events:none}
 .night-foot .icon-button,.night-more{pointer-events:auto}.night-foot .icon-button{background:rgb(24 28 23 / .72);color:var(--gold);border-color:var(--line)}.night-foot .icon-button:disabled{opacity:.4}
-.night-foot-mid{display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0}
+.night-foot-mid{display:flex;align-items:center;gap:8px;min-width:0}.night-miles{display:flex;gap:5px;margin-top:5px}.night-miles i{font:600 10px/21px var(--ui);font-style:normal;width:22px;text-align:center;border-radius:50%;border:1px solid rgb(217 187 121/.4);color:var(--muted)}.night-miles i.on{border-color:var(--gold);color:var(--gold-bright)}
 .night-hint{font-size:var(--fs-xs);padding:4px 12px;border-radius:999px;background:rgb(16 20 17 / .62);text-align:center}
 .night-more{min-height:44px;padding:8px 16px;border-radius:999px;border:1px solid rgb(217 187 121 / .45);background:rgb(24 28 23 / .78);color:var(--gold-bright);font-size:var(--fs-sm)}.night-more:focus-visible{outline:2px solid var(--gold-bright);outline-offset:2px}
 .night-below{text-align:center;margin:14px 0 0}#tasbih-look+.chip-wrap{margin-top:24px}.night-actions{justify-content:center;margin-top:12px}

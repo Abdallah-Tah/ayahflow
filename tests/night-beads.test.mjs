@@ -129,8 +129,9 @@ test('A tap visibly pulls the neighbours towards the counting point, ripples out
     assert.equal(at(40, 110).along, 0, 'the bead itself is moved by the count, not by this');
     assert.ok(Math.abs(at(52, 80).off) < .01 && Math.abs(at(52, 420).off) > .3, 'the ripple reaches beads further along a little later');
     for (const i of [30, 39, 41, 52]) { const later = at(i, 1100); assert.ok(Math.abs(later.along) < .3 && Math.abs(later.off) < .3, 'settled within about a second'); }
-    assert.deepEqual(pullOffset(41, 500, [], pitch, r), { along: 0, off: 0 }, 'no taps, no pull');
-    assert.match(module_, /const pull = still \? \{ along: 0, off: 0 \} : pullOffset\(/, 'Reduce Motion: no pull');
+    assert.deepEqual(pullOffset(41, 500, [], pitch, r), { along: 0, off: 0, tight: 0 }, 'no taps, no pull');
+    assert.ok(at(41, 60).tight > .5 && at(41, 1100).tight < .05, 'the cord beside the pulled bead tightens, then slackens');
+    assert.match(module_, /const pull = still \? \{ along: 0, off: 0, tight: 0 \} : pullOffset\(/, 'Reduce Motion: no pull');
 });
 
 test('Auto sky follows the five prayer times for the saved place, across midnight, and the phone clock without them', () => {

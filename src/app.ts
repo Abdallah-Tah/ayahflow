@@ -7,7 +7,7 @@ import { eidText, eidSections, currentEid, type EidKind } from './eid.js';
 import { zakatFigures, parseAmount, GOLD_NISAB_G, SILVER_NISAB_G } from './zakat.js';
 import { drawCard, CARD_TEXTS, CARD_STYLES, NOTE_MAX as CARD_NOTE_MAX, type CardText, type CardStyle } from './cards.js';
 import type { EidId } from './eid-data.js';
-import { mountNightBeads, unmountNightBeads, phoneticFor, autoSkyAt, stepChoice, strandFor, type NightFrame, type SkyName, type Strand } from './night-beads.js';
+import { mountNightBeads, unmountNightBeads, phoneticFor, autoSkyAt, stepChoice, strandFor, placeOf, type NightFrame, type SkyName, type Strand } from './night-beads.js';
 import { NIGHT_DESIGNS, NIGHT_SHAPES, NIGHT_SKIES, QURAN_FONT_IDS, HIJRI_OFFSETS, OCCASION_REMINDERS, TASBIH_THEMES, type TasbihTheme, stageCounts, REVIEW_STAGES, setHighlight, setNote, reviewHighlight, highlightReviewQueue, HIGHLIGHT_COLORS, NOTE_MAX, READER_SCALE, FAJR_OFFSETS, FAJR_SNOOZES, FAJR_SNOOZE_MINUTES, type HighlightColor } from './engine.js';
 import { backup, comparable, initialState, validateState, dayKey, streak, planSession, questionFor, applyAnswer, dueItems, weakItems, completedAccuracy, retention, locateGuess, identicalAyahs, ayahWords, recitedWordIndices, surahRecallQueue, sessionRecap, exportable, completeDhikr, completedToday, setCount, countOn, addCounter, removeCounter, setSalah, salahStatus, setTasbih, tasbihOn, toggleFavorite, markRecent, setTarget, noteQuranOpen, lifetimeCount, CHECK_IN_AFTER, BEFORE_MINUTES, type SalahStatus, MAX_CUSTOM_COUNTERS, ROTATION_INTERVALS, MAX_COUNT, type CustomCounter, PRAYER_METHODS, PRAYERS, type PrayerName, type PlaceKind, type PrayerMethod, type AppState, type Mode, type Locale, type Theme, type ArabicSize, type ReadingLayout, type QueueItem, type Session, type Question, type HifzSession } from './engine.js';
 import { tr, formatNumber, beforeCopy } from './i18n.js';
@@ -1062,8 +1062,15 @@ function nightStage(o: { action: string; disabled?: boolean; key: string; count:
     return `<section class="night-stage ${o.celebrate ? 'celebrate' : ''}" id="night-stage"><div class="night-canvases"></div><button class="night-tap" data-action="${o.action}" ${o.disabled ? 'disabled' : ''} aria-label="${o.label}"></button>
 <div class="night-top"><div class="night-bar"><span class="night-pill">${o.pill}</span><span class="night-today" aria-live="polite">${o.today}</span></div><div class="night-head"><h1 class="night-name" dir="auto">${escapeHtml(o.title)}</h1>${o.titleEnd ?? ''}</div>
 <div class="night-glass">${words}${phonetic ? `<p class="night-phonetic" lang="en" dir="ltr">${escapeHtml(phonetic)}</p>` : ''}</div>
-<div class="night-ring ${o.heart ? '' : 'no-heart'}" style="--p:${Math.max(0, Math.min(100, o.percent)).toFixed(2)}"><span class="night-ring-in">${o.heart}<span class="night-num"><b>${num(o.shown)}</b><small>${t('of')} ${num(o.of)}</small></span></span></div></div>
+<div class="night-ring ${o.heart ? '' : 'no-heart'}" style="--p:${Math.max(0, Math.min(100, o.percent)).toFixed(2)}"><span class="night-ring-in">${o.heart}<span class="night-num"><b>${num(o.shown)}</b><small>${t('of')} ${num(o.of)}</small>${nightMiles(o.strand, o.count)}</span></span></div></div>
 ${nightMotionNote()}<div class="night-foot">${o.foot}</div></section>`;
+}
+/** The strand's milestones (each divider and its end: 33 · 66 · 99, or 10 · 20 · 30), lit once reached in this round.
+ * Decorative: the count itself is read out by the stage's button. */
+function nightMiles(st: Strand, count: number): string {
+    if (!st.marks.length) return '';
+    const done = placeOf(count, st).counted;
+    return `<span class="night-miles" aria-hidden="true">${[...st.marks, st.beads].map(m => `<i class="${done >= m ? 'on' : ''}">${num(m)}</i>`).join('')}</span>`;
 }
 /** Why the strand is still, where the person is looking. The app's own setting can be turned off here; only a tap changes it. */
 function nightMotionNote(): string {
