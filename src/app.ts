@@ -1056,7 +1056,7 @@ function heartArt(c: HeartPalette): string {
  * button so keyboards and screen readers count as they do on the other looks. */
 function nightStage(o: { action: string; disabled?: boolean; key: string; count: number; total: number; strand: Strand; label: string; pill: string; today: string; title: string; titleEnd?: string; text: string; custom: boolean; heart: string; shown: number; of: number; percent: number; foot: string; celebrate: boolean }): string {
     const p = state.worship.prefs.nightBeads, fixed = p.sky === 'auto' ? null : p.sky as SkyName;
-    nightFrame = { key: o.key, count: o.count, total: o.total, strand: o.strand, design: p.design, shape: p.shape, still: state.reducedMotion, skyNow: () => fixed ?? autoSkyAt(Date.now(), timesFor(state, new Date())) };
+    nightFrame = { key: o.key, count: o.count, total: o.total, progress: Math.max(0, Math.min(1, o.percent / 100)), strand: o.strand, design: p.design, shape: p.shape, still: state.reducedMotion, skyNow: () => fixed ?? autoSkyAt(Date.now(), timesFor(state, new Date())) };
     const size = o.text.length > 120 ? 'xlong' : o.text.length > 24 ? 'long' : '', phonetic = p.phonetic && !o.custom ? phoneticFor(o.text) : null;
     const words = o.custom ? `<p class="night-text ${size}" dir="auto">${escapeHtml(o.text)}</p>` : `<p class="arabic night-text ${size}" lang="ar" dir="rtl">${escapeHtml(o.text)}</p>`;
     return `<section class="night-stage ${o.celebrate ? 'celebrate' : ''}" id="night-stage"><div class="night-canvases"></div><button class="night-tap" data-action="${o.action}" ${o.disabled ? 'disabled' : ''} aria-label="${o.label}"></button>

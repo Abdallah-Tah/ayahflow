@@ -106,26 +106,36 @@ export function chainStep(c: Chain, dt: number, pulled = -1, along = 0, drop = 0
 /** The next or previous item of a list of choices, wrapping round. */
 export function stepChoice<T>(list: readonly T[], current: T, by: number): T { const i = Math.max(0, list.indexOf(current)); return list[(i + by + list.length) % list.length]!; }
 
-/** The strand's resting line: a loose closed loop, pinched at the bottom where the head bead pulls it down, flattened a
- * little at the top where it sags, and uneven all round as a hand-strung tasbih lies. Points run from that bottom point
- * round the left side, over the top and down the right, filling a w × h box. */
-export interface Pt { x: number; y: number }
-export function loopLine(w: number, h: number, samples = 480): Pt[] {
-    const raw: Pt[] = [], tau = Math.PI * 2;
+/** How the strand lies on the cloth, as if just put down: control points in a unit box (y down) with a depth (higher lies
+ * on top). It starts and ends at the head bead, the lowest point, in the middle. The left arm curls once over itself,
+ * the far strand dips in an S under the count, and the right arm coils before coming back down. Nothing here is a
+ * circle or an ellipse, and the two sides are different. */
+const DRAPE: readonly (readonly [number, number, number])[] = [
+    [.5, .84, 2], [.42, .89, 2], [.33, .97, 2], [.22, 1, 2], [.13, .9, 2], [.09, .74, 2], [.09, .62, 2],
+    [.14, .52, 3], [.24, .52, 3], [.28, .63, 3], [.21, .72, 3], [.1, .69, 3], [.04, .56, 1],
+    [.05, .4, 1], [.1, .27, 1], [.18, .19, 1], [.26, .28, 1], [.31, .46, 1], [.4, .63, 1], [.51, .69, 1], [.62, .64, 1],
+    [.69, .5, 1], [.75, .32, 1], [.84, .19, 1], [.93, .24, 1], [.97, .37, 1], [.95, .5, 1],
+    [.88, .6, 2], [.8, .64, 2], [.77, .55, 2], [.84, .48, 3], [.93, .54, 3], [.96, .67, 3],
+    [.93, .8, 3], [.86, .95, 3], [.75, 1, 3], [.65, .94, 3], [.57, .87, 3]
+];
+export interface Pt { x: number; y: number; z: number }
+/** The strand's resting line, `samples` points round the closed curve through DRAPE, fitted to a w × h box. */
+export function drapeLine(w: number, h: number, samples = 900): Pt[] {
+    const P = DRAPE, n = P.length, out: Pt[] = [];
     for (let i = 0; i < samples; i++) {
-        const th = i / samples * tau, s = Math.sin(th), c = Math.cos(th);
-        let x = -Math.sign(s) * Math.pow(Math.abs(s), .74), y = Math.sign(c) * Math.pow(Math.abs(c), .74);
-        const dBottom = Math.min(th, tau - th), pinch = Math.exp(-((dBottom / .62) ** 2));
-        x *= 1 - .5 * pinch; y += .24 * pinch + .07 * Math.exp(-(((th - Math.PI) / .7) ** 2));
-        const f = 1 + .03 * Math.sin(2 * th + 1.3) + .022 * Math.sin(3 * th + .4) + .012 * Math.sin(5 * th + 2.2);
-        raw.push({ x: x * f, y: y * f });
+        const t = i / samples * n, k = Math.floor(t), u = t - k;
+        const p0 = P[(k + n - 1) % n]!, p1 = P[k % n]!, p2 = P[(k + 1) % n]!, p3 = P[(k + 2) % n]!;
+        const cr = (a: number, b: number, c: number, d: number) => .5 * (2 * b + (-a + c) * u + (2 * a - 5 * b + 4 * c - d) * u * u + (-a + 3 * b - 3 * c + d) * u * u * u);
+        out.push({ x: cr(p0[0], p1[0], p2[0], p3[0]), y: cr(p0[1], p1[1], p2[1], p3[1]), z: p1[2] + (p2[2] - p1[2]) * u });
     }
-    const xs = raw.map(p => p.x), ys = raw.map(p => p.y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-    return raw.map(p => ({ x: (p.x - x0) / (x1 - x0) * w, y: (p.y - y0) / (y1 - y0) * h }));
+    const xs = out.map(p => p.x), ys = out.map(p => p.y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    return out.map(p => ({ x: (p.x - x0) / (x1 - x0) * w, y: (p.y - y0) / (y1 - y0) * h, z: p.z }));
 }
+/** How far down its box the head bead hangs: the near strand dips lower on either side of the tassel. */
+const JOIN_Y = drapeLine(1, 1, 90)[0]!.y;
 /** Room on the cord, in bead radii: where the ends meet the head bead, per bead (times its length along the cord), per
  * divider, and the slack left over to pull beads across (in beads). */
-const JOIN = 1.1, PB = 2.06, PS = 2.9, SLACK = 1.7;
+const JOIN = 1.1, PB = 2.06, PS = 3.4, SLACK = 1.7;
 /** The bead radius that fills a loop of length `len` with `beads` beads, `marks` dividers and the slack. */
 export function beadRadius(len: number, beads: number, marks: number, along = 1): number { return len / (JOIN * 2 + PB * along * (beads + SLACK) + PS * marks); }
 
@@ -149,7 +159,7 @@ const DESIGNS: Record<NightDesign, Design> = {
     crystal: { stops: [['#ffffff', .42], ['#e6f0f4', .16], ['#c7d8df', .14], ['#92a9b3', .46]], light: ['#ffffff', .22], rim: '#5e7680', fx: 'cracks', gloss: 1, metal: 'silver', tass: ['#7f8a90', '#e9eef0', '#ffffff'] },
     smoky: { stops: [['#d9cfc2', .55], ['#8a7a68', .42], ['#54483b', .5], ['#2a231c', .8]], light: ['#e8d8c0', .2], rim: '#1c1712', fx: 'wisps', gloss: .9, metal: 'bronze', tass: ['#4f3f2c', '#b9a079', '#dcc8a3'] },
     rose: { stops: [['#ffe9ee', .75], ['#f4bccb', .48], ['#d88ea4', .46], ['#9c5a70', .7]], light: ['#fff0f3', .3], rim: '#7c4258', fx: 'cloud', gloss: .9, metal: 'rose', tass: ['#a4687c', '#f6cfd9', '#ffeef2'] },
-    emerald: { stops: [['#c6ecd4', .94], ['#3f9a6e', .9], ['#1b6a46', .92], ['#0a3624', .96]], light: ['#a8f0c6', .32], rim: '#04261c', fx: 'cloud', gloss: 1, metal: 'gold', tass: ['#14503a', '#5cc592', '#b7f0d0'] },
+    emerald: { stops: [['#86d3a6', .97], ['#227d52', .97], ['#0f4f32', .98], ['#03231a', .99]], light: ['#7fd9a6', .28], rim: '#021a12', fx: 'cloud', gloss: 1, metal: 'gold', tass: ['#082c1d', '#1d6646', '#4f9c74'] },
     sapphire: { stops: [['#b6d0ff', 1], ['#3f6fc4', 1], ['#1c3d86', 1], ['#0a1b46', 1]], light: ['#7ea8ff', .55], rim: '#050e2b', fx: 'silk', gloss: 1, metal: 'silver', tass: ['#162c5e', '#6c93dd', '#b5cdf7'] },
     pearl: { stops: [['#fffef8', 1], ['#f1eadc', 1], ['#d4cab6', 1], ['#958b79', 1]], light: ['#ffffff', .25], rim: '#6f6656', fx: 'lustre', gloss: .75, metal: 'champagne', tass: ['#a89a78', '#f5ecd2', '#fffbe9'] },
     turquoise: { stops: [['#c0f3ea', 1], ['#4cbcae', 1], ['#23887f', 1], ['#0d4844', 1]], light: ['#b7f5ea', .25], rim: '#07302d', fx: 'matrix', gloss: .55, metal: 'silver', tass: ['#14605a', '#6fd6c8', '#c5f4ec'] },
@@ -317,9 +327,9 @@ function makeThreads(D: Design, seed: number): ThreadGroup[] {
     const T = D.tass, rnd = mk(seed);
     const make = (n: number): Thread[] => Array.from({ length: n }, () => { const u = rnd() * 2 - 1; return { x0: u * 10.5, x1: u * 31 + (rnd() - .5) * 2.4, end: 190 + rnd() * 13, loose: rnd(), f: 1.1 + rnd() * 1.9, p: rnd() * 6.283 }; });
     // Outer threads fall in shade, as on a round tassel.
-    const sorted = make(220).sort((a, b) => Math.abs(a.x1) - Math.abs(b.x1));
+    const sorted = make(320).sort((a, b) => Math.abs(a.x1) - Math.abs(b.x1));
     return [
-        { colour: T[0], alpha: 1, width: 1.7, threads: make(60) }, // the dense body behind
+        { colour: T[0], alpha: 1, width: 1.7, threads: make(110) }, // the dense body behind
         { colour: T[0], alpha: .85, width: .7, threads: sorted.slice(120) },
         { colour: T[1], alpha: .9, width: .6, threads: sorted.slice(0, 120).filter((_, i) => i % 4 !== 0) },
         { colour: T[2], alpha: .8, width: .5, threads: sorted.slice(0, 120).filter((_, i) => i % 4 === 0) }
@@ -419,23 +429,23 @@ function sized(design: NightDesign, shape: NightShape, r: number, headScale: num
     const key = `${design}-${shape}-${r.toFixed(2)}-${headScale.toFixed(3)}-${d}`, have = sizedCache.get(key);
     if (have) return have;
     if (sizedCache.size >= 6) sizedCache.clear();
-    const A = art(design, shape), bead = 90 * r / R, sepSize = 90 * r * 1.32 / R, headW = 76 * headScale, headH = 140 * headScale;
+    const A = art(design, shape), bead = 90 * r / R, sepSize = 90 * r * 1.62 / R, headW = 76 * headScale, headH = 140 * headScale;
     const made = { beads: A.beads.map(s => shrink(s.c, bead * d, bead * d)), sep: shrink(A.sep.c, sepSize * d, sepSize * d), head: shrink(A.head.c, headW * d, headH * d), bead, sepSize, headW, headH };
     sizedCache.set(key, made);
     return made;
 }
 
-/* ---- Sky --------------------------------------------------------------------------------------------------- */
+/* ---- Scene: the prayer picture above, velvet below ------------------------------------------------------------ */
 
-/** Each sky: colours from the top of the screen down to the horizon, the app's prayer-time picture for that time and the
- * part of it used as the horizon (source x, y, width, height), stars, and the sun or moon in the open sky above. */
-interface Sky { top: string; mid: string; low: string; art: string; crop: readonly [number, number, number, number]; stars: number; moon?: readonly [number, number]; sun?: readonly [number, number, number, string] }
+/** Each time of day: the app's own prayer picture and the part of it to centre on (its mosque), the light falling on the
+ * cloth, and colours for the open sky should the picture not load. */
+interface Sky { art: string; focus: number; base: number; side: number; light: string; top: string; mid: string; low: string }
 const SKIES: Record<SkyName, Sky> = {
-    fajr: { top: '#06120f', mid: '#163530', low: '#c99a62', art: 'fajr_dawn', crop: [20, 380, 560, 285], stars: 90, moon: [.62, .075] },
-    day: { top: '#1d5551', mid: '#7fb4ac', low: '#e9efd2', art: 'dhuhr_daylight', crop: [640, 345, 560, 290], stars: 0, sun: [.86, .07, 16, '255,247,214'] },
-    asr: { top: '#0c2a20', mid: '#36583a', low: '#e2b56a', art: 'asr_afternoon', crop: [640, 335, 560, 300], stars: 0, sun: [.88, .1, 15, '255,222,150'] },
-    sunset: { top: '#08140f', mid: '#3f3b2a', low: '#e48b45', art: 'maghrib_sunset', crop: [0, 360, 560, 290], stars: 30, moon: [.56, .075] },
-    night: { top: '#020806', mid: '#0a2119', low: '#2f4a2f', art: 'isha_night', crop: [640, 360, 560, 300], stars: 240, moon: [.6, .075] }
+    fajr: { art: 'fajr_dawn', focus: 260, base: 615, side: -1, light: '255,206,160', top: '#06120f', mid: '#163530', low: '#c99a62' },
+    day: { art: 'dhuhr_daylight', focus: 985, base: 575, side: 1, light: '255,250,228', top: '#1d5551', mid: '#7fb4ac', low: '#e9efd2' },
+    asr: { art: 'asr_afternoon', focus: 1030, base: 615, side: 1, light: '255,214,140', top: '#0c2a20', mid: '#36583a', low: '#e2b56a' },
+    sunset: { art: 'maghrib_sunset', focus: 190, base: 610, side: -1, light: '255,168,108', top: '#08140f', mid: '#3f3b2a', low: '#e48b45' },
+    night: { art: 'isha_night', focus: 1000, base: 595, side: 1, light: '176,206,226', top: '#020806', mid: '#0a2119', low: '#2f4a2f' }
 };
 const pictures = new Map<string, HTMLImageElement>();
 function picture(name: string, ready: () => void): HTMLImageElement | null {
@@ -443,56 +453,106 @@ function picture(name: string, ready: () => void): HTMLImageElement | null {
     if (!img) { img = new Image(); img.decoding = 'async'; img.onload = ready; img.src = `art/${name}.webp`; pictures.set(name, img); }
     return img.complete && img.naturalWidth ? img : null;
 }
-/** The open sky in code, from a fixed seed, then the picture's horizon across the bottom, fading up into the sky. Shades at
- * the top and bottom keep the words and buttons readable. No words or numbers are ever part of the picture. */
-function paintSky(g: G, name: SkyName, w: number, h: number, d: number, img: HTMLImageElement | null): void {
+/** A soft band across the cloth: the path is drawn far off the canvas and only its blurred shadow lands, so a fold has no edge. */
+function fold(g: G, pts: readonly (readonly [number, number])[], width: number, rgb: string, alpha: number, d: number): void {
+    const far = 10000;
+    g.save(); g.lineCap = 'round'; g.lineJoin = 'round'; g.lineWidth = width * .45;
+    g.shadowColor = `rgba(${rgb},${alpha})`; g.shadowBlur = width * .7 * d; g.shadowOffsetX = far * d;
+    g.strokeStyle = '#000'; g.beginPath(); g.moveTo(pts[0]![0] - far, pts[0]![1]);
+    for (let k = 1; k + 1 < pts.length; k += 2) g.quadraticCurveTo(pts[k]![0] - far, pts[k]![1], pts[k + 1]![0] - far, pts[k + 1]![1]);
+    g.stroke(); g.restore();
+}
+/** The scene behind the strand: the picture across the top, cropped round its mosque, and below it green velvet with soft
+ * folds, a sheen from the time of day and a gold-embroidered hem. No words or numbers are part of it. */
+function paintScene(g: G, name: SkyName, w: number, h: number, d: number, img: HTMLImageElement | null, floor: number): void {
     const S = SKIES[name], rnd = mk(7);
+    const dip = h * .085, l = S.side > 0 ? 0 : dip, rgt = S.side > 0 ? dip : 0; // lower on the mosque's side, so it stands clear
     g.setTransform(d, 0, 0, d, 0, 0);
     const bg = g.createLinearGradient(0, 0, 0, h);
-    bg.addColorStop(0, S.top); bg.addColorStop(.5, S.mid); bg.addColorStop(.86, S.low); bg.addColorStop(1, S.low);
+    bg.addColorStop(0, S.top); bg.addColorStop(.45, S.mid); bg.addColorStop(.7, S.low);
     g.fillStyle = bg; g.fillRect(0, 0, w, h);
-    for (let i = 0; i < S.stars; i++) {
-        const sx = rnd() * w, sy = Math.pow(rnd(), 1.4) * h * .62, a = .15 + rnd() * .65, rad = rnd() < .07 ? 1.2 : .3 + rnd() * .5;
-        g.fillStyle = rnd() < .3 ? `rgba(239,220,173,${a})` : `rgba(243,240,231,${a})`;
-        g.beginPath(); g.arc(sx, sy, rad, 0, 7); g.fill();
-    }
-    if (S.sun) {
-        const [fx, fy, r, c] = S.sun, x = w * fx, y = h * fy, halo = g.createRadialGradient(x, y, r * .5, x, y, r * 7);
-        halo.addColorStop(0, `rgba(${c},.55)`); halo.addColorStop(1, `rgba(${c},0)`);
-        g.fillStyle = halo; g.fillRect(0, 0, w, h);
-        g.fillStyle = `rgba(${c},.95)`; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
-    }
-    if (S.moon) {
-        const mc = document.createElement('canvas'); mc.width = mc.height = 70 * d;
-        const m = mc.getContext('2d')!; m.scale(d, d);
-        m.fillStyle = '#f6ecd0'; m.beginPath(); m.arc(35, 35, 15, 0, 7); m.fill();
-        m.globalCompositeOperation = 'destination-out'; m.beginPath(); m.arc(41.5, 31, 13, 0, 7); m.fill();
-        g.save(); g.shadowColor = 'rgba(239,220,173,.8)'; g.shadowBlur = 14 * d; g.drawImage(mc, w * S.moon[0] - 35, h * S.moon[1] - 35, 70, 70); g.restore();
-    }
     if (img) {
-        const [cx, cy, cw0, chh] = S.crop, scale = Math.min(w / cw0, h * .4 / chh), srcW = Math.min(img.naturalWidth, w / scale);
-        const srcX = Math.max(0, Math.min(img.naturalWidth - srcW, cx + cw0 / 2 - srcW / 2)), dw = srcW * scale, dh = chh * scale;
-        const band = document.createElement('canvas'); band.width = Math.round(dw * d); band.height = Math.round(dh * d);
-        const b = band.getContext('2d')!; b.imageSmoothingQuality = 'high';
-        b.drawImage(img, srcX, cy, srcW, chh, 0, 0, band.width, band.height);
-        b.globalCompositeOperation = 'destination-in';
-        const fade = b.createLinearGradient(0, 0, 0, band.height); fade.addColorStop(0, 'rgba(0,0,0,0)'); fade.addColorStop(.3, 'rgba(0,0,0,1)'); fade.addColorStop(1, 'rgba(0,0,0,1)');
-        b.fillStyle = fade; b.fillRect(0, 0, band.width, band.height);
-        if (dw < w) { const side = b.createLinearGradient(0, 0, band.width, 0); side.addColorStop(0, 'rgba(0,0,0,0)'); side.addColorStop(.1, 'rgba(0,0,0,1)'); side.addColorStop(.9, 'rgba(0,0,0,1)'); side.addColorStop(1, 'rgba(0,0,0,0)'); b.fillStyle = side; b.fillRect(0, 0, band.width, band.height); }
-        g.drawImage(band, (w - dw) / 2, h - dh, dw, dh);
+        // The mosque stands just above the cloth, to one side of the count, at a scale that keeps the picture sharp.
+        const scale = Math.max((floor + dip * .85) / S.base, w / img.naturalWidth), srcW = Math.min(img.naturalWidth, w / scale), dw = srcW * scale;
+        const srcX = Math.max(0, Math.min(img.naturalWidth - srcW, S.focus - srcW / 2 - S.side * srcW * .3));
+        g.drawImage(img, srcX, 0, srcW, img.naturalHeight, (w - dw) / 2, floor + dip * .85 - S.base * scale, dw, img.naturalHeight * scale);
     }
-    const shade = g.createLinearGradient(0, 0, 0, h);
-    shade.addColorStop(0, 'rgba(4,10,8,.5)'); shade.addColorStop(.3, 'rgba(4,10,8,.08)'); shade.addColorStop(.75, 'rgba(4,10,8,0)'); shade.addColorStop(1, 'rgba(4,10,8,.45)');
-    g.fillStyle = shade; g.fillRect(0, 0, w, h);
+    // The cloth: its edge rises in a soft mound, and it shades away from the light.
+    const edge = (y: number) => { g.beginPath(); g.moveTo(-10, y + l); g.bezierCurveTo(w * .3, y - h * .015 + l * .3, w * .62, y + h * .01 + rgt * .3, w + 10, y + rgt); g.lineTo(w + 10, h + 10); g.lineTo(-10, h + 10); g.closePath(); };
+    g.save(); g.shadowColor = 'rgba(0,0,0,.55)'; g.shadowBlur = 26 * d; g.shadowOffsetY = -4 * d; g.fillStyle = '#0d3a27'; edge(floor); g.fill(); g.restore();
+    g.save(); edge(floor); g.clip();
+    const cloth = g.createLinearGradient(0, floor - h * .03, 0, h);
+    cloth.addColorStop(0, '#2a6a49'); cloth.addColorStop(.18, '#17503a'); cloth.addColorStop(.6, '#0d3a28'); cloth.addColorStop(1, '#06241a');
+    g.fillStyle = cloth; g.fillRect(0, floor - h * .05, w, h);
+    const sheen = g.createRadialGradient(w * .3, floor + h * .06, 0, w * .3, floor + h * .06, w * .95);
+    sheen.addColorStop(0, `rgba(${S.light},.2)`); sheen.addColorStop(1, `rgba(${S.light},0)`);
+    g.fillStyle = sheen; g.fillRect(0, floor - h * .05, w, h);
+    const y0 = floor, span = h - floor;
+    fold(g, [[-20, y0 + span * .2], [w * .3, y0 + span * .05], [w * .62, y0 + span * .22], [w * .85, y0 + span * .38], [w + 20, y0 + span * .3]], 46, '0,0,0', .5, d);
+    fold(g, [[-20, y0 + span * .14], [w * .28, y0], [w * .6, y0 + span * .16], [w * .84, y0 + span * .32], [w + 20, y0 + span * .24]], 24, S.light, .22, d);
+    fold(g, [[-20, y0 + span * .62], [w * .25, y0 + span * .48], [w * .55, y0 + span * .7], [w * .8, y0 + span * .86], [w + 20, y0 + span * .74]], 60, '0,0,0', .55, d);
+    fold(g, [[-20, y0 + span * .55], [w * .24, y0 + span * .42], [w * .54, y0 + span * .63], [w * .8, y0 + span * .79], [w + 20, y0 + span * .67]], 26, S.light, .18, d);
+    fold(g, [[w * .55, h + 20], [w * .7, y0 + span * .7], [w * .95, y0 + span * .55]], 40, '0,0,0', .4, d);
+    for (let i = 0; i < 2600; i++) { // the nap of the velvet
+        const x = rnd() * w, y = floor - h * .04 + rnd() * (h - floor + h * .04);
+        g.fillStyle = rnd() < .5 ? `rgba(${S.light},${(.02 + rnd() * .04).toFixed(3)})` : `rgba(0,0,0,${(.04 + rnd() * .06).toFixed(3)})`;
+        g.fillRect(x, y, .8, .8);
+    }
+    // A gold-embroidered hem across the lower corner.
+    const hem = (u: number) => { const a = [-30, h * .78], b = [w * .12, h * .86], c = [w * .3, h * .95], e = [w * .42, h + 30], v = 1 - u; return [v * v * v * a[0]! + 3 * v * v * u * b[0]! + 3 * v * u * u * c[0]! + u * u * u * e[0]!, v * v * v * a[1]! + 3 * v * v * u * b[1]! + 3 * v * u * u * c[1]! + u * u * u * e[1]!] as const; };
+    const run = Array.from({ length: 80 }, (_, i) => hem(i / 79));
+    const along = (off: number, style: string, lw: number) => { g.strokeStyle = style; g.lineWidth = lw; g.beginPath(); run.forEach(([x, y], i) => { const [nx, ny] = run[Math.min(i + 1, 79)]!, [px, py] = run[Math.max(i - 1, 0)]!, l = Math.hypot(nx - px, ny - py) || 1, ox = -(ny - py) / l * off, oy = (nx - px) / l * off; if (i) g.lineTo(x + ox, y + oy); else g.moveTo(x + ox, y + oy); }); g.stroke(); };
+    along(0, 'rgba(4,22,14,.55)', 30); along(-13, 'rgba(214,176,96,.85)', 1.6); along(13, 'rgba(214,176,96,.85)', 1.6); along(-9, 'rgba(214,176,96,.4)', .8); along(9, 'rgba(214,176,96,.4)', .8);
+    for (let i = 2; i < 78; i += 3) {
+        const [x, y] = run[i]!, [nx, ny] = run[i + 1]!, a = Math.atan2(ny - y, nx - x);
+        g.save(); g.translate(x, y); g.rotate(a); g.fillStyle = 'rgba(222,186,108,.8)';
+        g.beginPath(); g.moveTo(-4, 0); g.lineTo(0, -5); g.lineTo(4, 0); g.lineTo(0, 5); g.closePath(); g.fill();
+        g.fillStyle = 'rgba(4,22,14,.7)'; g.beginPath(); g.arc(0, 0, 1.3, 0, 7); g.fill(); g.restore();
+    }
+    const low = g.createLinearGradient(0, h * .82, 0, h); low.addColorStop(0, 'rgba(0,0,0,0)'); low.addColorStop(1, 'rgba(0,0,0,.4)');
+    g.fillStyle = low; g.fillRect(0, h * .82, w, h * .18);
+    g.restore();
+    const top = g.createLinearGradient(0, 0, 0, h * .3); top.addColorStop(0, 'rgba(4,12,9,.45)'); top.addColorStop(1, 'rgba(4,12,9,0)');
+    g.fillStyle = top; g.fillRect(0, 0, w, h * .3);
+}
+/** The count's frame: an emerald arch with a gold border, its inner line filling in gold as the round goes on. */
+function ornament(g: G, cx: number, cy: number, size: number, progress: number): void {
+    const W = size * .47, H = size * .55;
+    const shape = (k: number) => {
+        const w = W * k, hh = H * k;
+        g.beginPath(); g.moveTo(cx, cy - hh);
+        g.bezierCurveTo(cx + w * .18, cy - hh * .82, cx + w * .55, cy - hh * .78, cx + w * .78, cy - hh * .55);
+        g.bezierCurveTo(cx + w * 1.02, cy - hh * .3, cx + w, cy - hh * .05, cx + w, cy + hh * .12);
+        g.bezierCurveTo(cx + w, cy + hh * .55, cx + w * .45, cy + hh * .82, cx, cy + hh);
+        g.bezierCurveTo(cx - w * .45, cy + hh * .82, cx - w, cy + hh * .55, cx - w, cy + hh * .12);
+        g.bezierCurveTo(cx - w, cy - hh * .05, cx - w * 1.02, cy - hh * .3, cx - w * .78, cy - hh * .55);
+        g.bezierCurveTo(cx - w * .55, cy - hh * .78, cx - w * .18, cy - hh * .82, cx, cy - hh);
+        g.closePath();
+    };
+    g.save(); g.shadowColor = 'rgba(0,0,0,.55)'; g.shadowBlur = 20 * dpr; g.shadowOffsetY = 6 * dpr;
+    const fill = g.createRadialGradient(cx, cy - H * .3, 0, cx, cy, H * 1.1); fill.addColorStop(0, '#22644a'); fill.addColorStop(.6, '#0f3d2b'); fill.addColorStop(1, '#08271b');
+    g.fillStyle = fill; shape(1); g.fill(); g.restore();
+    g.save(); shape(1); g.clip(); g.strokeStyle = 'rgba(217,187,121,.08)'; g.lineWidth = 1; // a faint lattice inside
+    for (let i = -6; i <= 6; i++) { g.beginPath(); g.moveTo(cx + i * 16 - H, cy - H); g.lineTo(cx + i * 16 + H, cy + H); g.stroke(); g.beginPath(); g.moveTo(cx + i * 16 + H, cy - H); g.lineTo(cx + i * 16 - H, cy + H); g.stroke(); }
+    g.restore();
+    const gold = g.createLinearGradient(cx - W, cy - H, cx + W, cy + H);
+    gold.addColorStop(0, '#f6e3a6'); gold.addColorStop(.35, '#b98a3a'); gold.addColorStop(.6, '#f2d68d'); gold.addColorStop(1, '#8a6424');
+    g.strokeStyle = gold; g.lineWidth = 3.2; shape(1); g.stroke();
+    g.strokeStyle = 'rgba(217,187,121,.3)'; g.lineWidth = 1.4; shape(.9); g.stroke();
+    if (progress > 0) { // the inner line, starting at the top of the arch, goes round as the count rises
+        const len = (W + H) * .9 * 3.1;
+        g.save(); g.setLineDash([len * Math.min(1, progress), len * 2]); g.strokeStyle = '#efd28c'; g.lineWidth = 1.8; shape(.9); g.stroke(); g.restore();
+    }
+    for (const [x, y] of [[cx, cy - H - 7]] as const) { g.fillStyle = gold; g.beginPath(); g.moveTo(x, y - 6); g.lineTo(x + 4, y); g.lineTo(x, y + 6); g.lineTo(x - 4, y); g.closePath(); g.fill(); }
 }
 
 /* ---- The strand, on screen ---------------------------------------------------------------------------------- */
 
 /** Space under the strand for the head bead and tassel, and the most and least a bead may measure (radius, px). */
-const HANG = 122, R_MAX = 13, R_MIN = 4.5;
+const HANG = 128, R_MAX = 8.5, R_MIN = 6;
 interface Item { k: number; sep: boolean; base: number }
-interface Layout { key: string; pts: Pt[]; cum: number[]; len: number; r: number; slack: number; items: Item[]; join: Pt; head: number; room: number }
-export interface NightFrame { key: string; count: number; total: number; strand: Strand; design: NightDesign; shape: NightShape; skyNow: () => SkyName; still: boolean }
+interface Layout { key: string; pts: Pt[]; cum: number[]; len: number; r: number; slack: number; items: Item[]; join: Pt; head: number; room: number; floor: number; ring: { x: number; y: number; size: number } }
+export interface NightFrame { key: string; count: number; total: number; progress: number; strand: Strand; design: NightDesign; shape: NightShape; skyNow: () => SkyName; still: boolean }
 let frame: NightFrame | null = null, stage: HTMLElement | null = null, layout: Layout | null = null;
 let skyCanvas: HTMLCanvasElement | null = null, strandCanvas: HTMLCanvasElement | null = null;
 let skyDrawn = '', skyName = '', cw = 0, ch = 0, dpr = 1;
@@ -505,49 +565,51 @@ let watch: ResizeObserver | null = null;
 let settling: ReturnType<typeof setTimeout>[] = [];
 const reducedMotion = () => !!frame?.still || (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
 
-function at(L: Layout, s: number): { x: number; y: number; a: number } {
+function at(L: Layout, s: number): { x: number; y: number; a: number; z: number } {
     const u = ((s % L.len) + L.len) % L.len, c = L.cum;
     let lo = 0, hi = c.length - 1;
     while (lo < hi) { const m = (lo + hi + 1) >> 1; if (c[m]! <= u) lo = m; else hi = m - 1; }
     const p = L.pts[lo]!, q = L.pts[(lo + 1) % L.pts.length]!, seg = (c[lo + 1] ?? L.len) - c[lo]!, k = seg ? (u - c[lo]!) / seg : 0;
-    return { x: p.x + (q.x - p.x) * k, y: p.y + (q.y - p.y) * k, a: Math.atan2(q.y - p.y, q.x - p.x) };
+    return { x: p.x + (q.x - p.x) * k, y: p.y + (q.y - p.y) * k, a: Math.atan2(q.y - p.y, q.x - p.x), z: p.z + (q.z - p.z) * k };
 }
-/** Lays the strand into the stage: below the words, round the count, and above the buttons with room for the tassel. The
- * count's circle is moved to the middle of the loop, and the stage grows if a long dhikr leaves too little room. */
+/** Lays the strand on the cloth: from beside the count down to just above the buttons, leaving room for the tassel. The
+ * stage grows if a long dhikr or a small screen leaves too little room for beads of a good size. */
 function fit(): void {
     if (!stage || !strandCanvas || !frame) return;
     const glass = stage.querySelector('.night-glass'), ring = stage.querySelector<HTMLElement>('.night-ring'), foot = stage.querySelector('.night-foot');
     if (!glass || !ring || !foot) return;
-    ring.style.marginTop = ''; stage.style.removeProperty('--night-min');
-    const box0 = stage.getBoundingClientRect(), ringBox = ring.getBoundingClientRect(), size = ringBox.height, top = glass.getBoundingClientRect().bottom - box0.top + 6;
+    stage.style.removeProperty('--night-min');
+    // The count's arch is taller than its circle: room above it, clear of the words.
+    ring.style.marginTop = ''; const m0 = parseFloat(getComputedStyle(ring).marginTop) || 0;
+    const box0 = stage.getBoundingClientRect(), rb = ring.getBoundingClientRect(), size = rb.height, lift = size * .17;
+    ring.style.marginTop = `${m0 + lift}px`;
+    const ringAt = { x: rb.left - box0.left + rb.width / 2, y: rb.top - box0.top + rb.height / 2 + lift, size };
     const lowest = Math.min(foot.getBoundingClientRect().top, stage.querySelector('.night-motion')?.getBoundingClientRect().top ?? Infinity);
-    const below = box0.bottom - lowest + HANG + 8, st = frame.strand, along = SHAPES[frame.shape].sx; // the buttons stay at the bottom of the stage
-    let h = Math.max(size + 92, box0.height - below - top), w = Math.min(box0.width - 20, h * 1.2);
-    const key = `${box0.width}-${top}-${h}-${st.beads}-${st.marks.join('.')}-${along}`;
+    const below = box0.bottom - lowest + HANG + 14, top = ringAt.y - size * .5, st = frame.strand, along = SHAPES[frame.shape].sx;
+    let h = Math.max(size * 1.2, (box0.height - below - top) / JOIN_Y);
+    const w = Math.min(box0.width - 36, 560), key = `${box0.width}-${top}-${h}-${st.beads}-${st.marks.join('.')}-${along}`;
     if (layout?.key !== key) {
-        const make = () => { const pts = loopLine(w, h), cum: number[] = [0]; for (let i = 1; i <= pts.length; i++) cum.push(cum[i - 1]! + Math.hypot(pts[i % pts.length]!.x - pts[i - 1]!.x, pts[i % pts.length]!.y - pts[i - 1]!.y)); return { pts, cum, len: cum.pop()! }; };
+        const make = () => { const pts = drapeLine(w, h), cum: number[] = [0]; for (let i = 1; i <= pts.length; i++) cum.push(cum[i - 1]! + Math.hypot(pts[i % pts.length]!.x - pts[i - 1]!.x, pts[i % pts.length]!.y - pts[i - 1]!.y)); return { pts, cum, len: cum.pop()! }; };
         let line = make(), r = beadRadius(line.len, st.beads, st.marks.length, along);
-        // Too little room for the beads to be seen: the loop grows taller and the stage with it, rather than the beads shrinking away.
-        for (let tries = 0; r < R_MIN && tries < 8; tries++) { h += line.len * (R_MIN / r - 1) * .55 + 4; w = Math.min(box0.width - 20, h * 1.2); line = make(); r = beadRadius(line.len, st.beads, st.marks.length, along); }
+        // Too little room for beads of a good size: the strand lies longer and the stage grows, rather than the beads shrinking.
+        for (let tries = 0; r < R_MIN && tries < 8; tries++) { h += line.len * (R_MIN / r - 1) * .5 + 4; line = make(); r = beadRadius(line.len, st.beads, st.marks.length, along); }
         const lh = h;
-        if (r > R_MAX) { const k = R_MAX / r; w *= k; h *= k; line = make(); r = beadRadius(line.len, st.beads, st.marks.length, along); }
-        const ox = (box0.width - w) / 2, oy = top + (lh - h) / 2, pts = line.pts.map(p => ({ x: p.x + ox, y: p.y + oy }));
+        let sw = w, sh = h;
+        if (r > R_MAX) { const k = R_MAX / r; sw = w * k; sh = h * k; const pts = drapeLine(sw, sh), cum: number[] = [0]; for (let i = 1; i <= pts.length; i++) cum.push(cum[i - 1]! + Math.hypot(pts[i % pts.length]!.x - pts[i - 1]!.x, pts[i % pts.length]!.y - pts[i - 1]!.y)); line = { pts, cum, len: cum.pop()! }; r = beadRadius(line.len, st.beads, st.marks.length, along); }
+        const ox = (box0.width - sw) / 2, oy = top + (lh - sh), pts = line.pts.map(p => ({ x: p.x + ox, y: p.y + oy, z: p.z }));
         const items: Item[] = [], pb = PB * r * along, ps = PS * r;
         let cur = JOIN * r;
         for (let k = 1; k <= st.beads; k++) { items.push({ k, sep: false, base: cur + pb / 2 }); cur += pb; if (st.marks.includes(k) && k < st.beads) { items.push({ k, sep: true, base: cur + ps / 2 }); cur += ps; } }
-        layout = { key, pts, cum: line.cum, len: line.len, r, slack: Math.max(0, line.len - JOIN * r - cur), items, join: pts[0]!, head: Math.max(36, Math.min(54, r * 7)), room: top + lh + below };
+        layout = { key, pts, cum: line.cum, len: line.len, r, slack: Math.max(0, line.len - JOIN * r - cur), items, join: pts[0]!, head: Math.max(40, Math.min(58, r * 6)), room: top + lh * JOIN_Y + below, floor: ringAt.y - size * .56, ring: ringAt };
     }
+    layout.ring = ringAt; layout.floor = ringAt.y - size * .56;
     if (layout.room > box0.height + .5) stage.style.setProperty('--night-min', `${Math.ceil(layout.room)}px`);
     const box = stage.getBoundingClientRect(), nextDpr = Math.min(window.devicePixelRatio || 1, 3);
     if (box.width !== cw || box.height !== ch || nextDpr !== dpr) { cw = box.width; ch = box.height; dpr = nextDpr; strandCanvas.width = Math.round(cw * dpr); strandCanvas.height = Math.round(ch * dpr); skyDrawn = ''; }
-    // The circle sits in the middle of the round part of the loop, above the pinch.
-    const L = layout, ys = L.pts.map(p => p.y), mid = (Math.min(...ys) + L.join.y - (L.join.y - Math.min(...ys)) * .1) / 2 - size / 2;
-    const m0 = parseFloat(getComputedStyle(ring).marginTop) || 0;
-    ring.style.marginTop = `${Math.max(m0, mid - (ringBox.top - box0.top) + m0)}px`;
 }
 function drawSky(): void {
     if (!frame || !skyCanvas || document.hidden) return;
-    const name = frame.skyNow(), d = Math.min(dpr, 2), img = picture(SKIES[name].art, () => { skyDrawn = ''; drawSky(); }), key = `${name}-${cw}-${ch}-${d}-${!!img}`;
+    const name = frame.skyNow(), d = Math.min(dpr, 2), img = picture(SKIES[name].art, () => { skyDrawn = ''; drawSky(); }), key = `${name}-${cw}-${ch}-${d}-${!!img}-${Math.round(layout?.floor ?? 0)}`;
     if (key === skyDrawn) return;
     // A change of sky while the tasbih is open fades across; the count and the strand are not touched.
     if (skyName && skyName !== name && !reducedMotion() && skyCanvas.width) {
@@ -559,7 +621,7 @@ function drawSky(): void {
     }
     skyDrawn = key; skyName = name;
     skyCanvas.width = Math.round(cw * d); skyCanvas.height = Math.round(ch * d);
-    paintSky(skyCanvas.getContext('2d')!, name, cw, ch, d, img);
+    paintScene(skyCanvas.getContext('2d')!, name, cw, ch, d, img, layout?.floor ?? ch * .45);
 }
 
 /* Motion. One loop eases the strand towards the count, ripples the beads and swings the tassel; it stops when left alone. */
@@ -588,52 +650,87 @@ function drawStrand(now: number, dt = 0): void {
     const f = frame, c = strandCanvas, L = layout;
     if (!f || !c || !L) return;
     const g = c.getContext('2d')!, still = reducedMotion(), r = L.r, hk = L.head / HEAD_H, P = sized(f.design, f.shape, r, hk, dpr), rotate = f.shape !== 'round';
-    const size = L.items.length, scale = r / 14;
+    const size = L.items.length, scale = r / 8, pitch = PB * r * SHAPES[f.shape].sx;
     fitChain(size);
+    pulls = pulls.filter(p => now - p.t0 < 1200);
     // Where each piece is now: its place on the cord, the slack it has still to cross, and its own spring.
     const placed = L.items.map((it, i) => {
         const slot = slots[i]!, drift = still ? 0 : Math.sin(windClock * slot.f + slot.p);
-        const s = it.base + L.slack * crossing(it.k, shown) + (chain.a[i]! + (still ? 0 : slot.a + drift * .3)) * scale;
-        const q = at(L, s), off = (chain.n[i]! + (still ? 0 : slot.n + drift * .5)) * scale;
-        return { it, x: q.x + Math.sin(q.a) * off, y: q.y - Math.cos(q.a) * off, a: q.a + (still ? 0 : slot.tilt) };
+        const pull = still ? { along: 0, off: 0 } : pullOffset(i, now, pulls, pitch, r);
+        const s = it.base + L.slack * crossing(it.k, shown) + pull.along + (chain.a[i]! + (still ? 0 : slot.a + drift * .25)) * scale;
+        const q = at(L, s), off = pull.off + (chain.n[i]! + (still ? 0 : slot.n + drift * .35)) * scale;
+        return { it, x: q.x + Math.sin(q.a) * off, y: q.y - Math.cos(q.a) * off, a: q.a + (still ? 0 : slot.tilt), z: q.z };
     });
-    if (dt > 0) { // the bead crossing tugs on its neighbours
+    if (dt > 0) { // the bead crossing keeps tugging on its neighbours while it moves
         const vs = (shown - lastShown) * L.slack / dt, dvs = vs - lastVs, moving = L.items.findIndex(it => !it.sep && it.k === Math.max(1, Math.ceil(shown)));
         lastShown = shown; lastVs = vs;
         chainStep(chain, dt, anim ? moving : -1, Math.max(-60, Math.min(60, dvs * .12)), Math.min(60, Math.abs(dvs) * .1));
     } else { lastShown = shown; lastVs = 0; }
     g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, cw, ch);
-    // The cord through every piece: tight where beads touch, sagging where the slack is.
-    const J = L.join, route = [J, ...placed, J], nominal = PB * r * SHAPES[f.shape].sx * 1.15;
-    g.lineJoin = 'round'; g.lineCap = 'round';
-    g.beginPath(); g.moveTo(J.x, J.y);
-    for (let i = 1; i < route.length; i++) {
-        const p = route[i - 1]!, q = route[i]!, dist = Math.hypot(q.x - p.x, q.y - p.y), sag = Math.max(0, dist - nominal) * .55;
-        g.quadraticCurveTo((p.x + q.x) / 2, (p.y + q.y) / 2 + sag, q.x, q.y);
-    }
-    g.strokeStyle = 'rgba(28,20,10,.9)'; g.lineWidth = Math.max(1.2, r * .3); g.stroke();
-    g.strokeStyle = 'rgba(226,196,136,.55)'; g.lineWidth = Math.max(.5, r * .1); g.stroke();
-    // The last bead counted keeps a soft light, brightest as it arrives.
-    const last = Math.round(shown), lit = placed.find(p => !p.it.sep && p.it.k === last);
-    if (lit) halo(g, lit.x, lit.y, r, still ? .55 : .45 + .55 * glowAt(arrived, now, 650));
-    const put = (img: HTMLCanvasElement, s: number, x: number, y: number, a: number) => { g.save(); g.translate(x, y); if (a) g.rotate(a); g.drawImage(img, -s / 2, -s / 2, s, s); g.restore(); };
+    ornament(g, L.ring.x, L.ring.y, L.ring.size, f.progress);
+    // Contact shadows on the velvet, under every piece.
     for (const p of placed) {
-        if (p.it.sep) {
-            const passed = shown >= p.it.k - .01;
-            halo(g, p.x, p.y, r * 1.3, (passed ? .28 : 0) + (still ? 0 : .72 * glowAt(dividerAt.get(p.it.k) ?? 0, now, 1100)));
-            put(P.sep, P.sepSize, p.x, p.y, p.a);
-        } else put(P.beads[(p.it.k * 7) % 3]!, P.bead, p.x, p.y, rotate ? p.a : 0);
+        const rr2 = p.it.sep ? r * 1.35 : r, sh = g.createRadialGradient(p.x + rr2 * .25, p.y + rr2 * .55, 0, p.x + rr2 * .25, p.y + rr2 * .55, rr2 * 1.25);
+        sh.addColorStop(0, 'rgba(0,10,5,.5)'); sh.addColorStop(1, 'rgba(0,10,5,0)');
+        g.fillStyle = sh; g.fillRect(p.x - rr2, p.y - rr2 * .5, rr2 * 2.6, rr2 * 2.4);
     }
-    // The head bead and tassel hang from the join and swing on it.
+    // Cord and pieces, lowest layer first, so a strand that crosses another lies over it.
+    const J = L.join, nominal = PB * r * SHAPES[f.shape].sx * 1.12, route = [{ x: J.x, y: J.y, z: placed[0]?.z ?? 2 }, ...placed, { x: J.x, y: J.y, z: placed[placed.length - 1]?.z ?? 2 }];
+    const ops: { z: number; draw: () => void }[] = [];
+    for (let i = 1; i < route.length; i++) {
+        const p = route[i - 1]!, q = route[i]!, dist = Math.hypot(q.x - p.x, q.y - p.y), sag = Math.max(0, dist - nominal) * .5;
+        ops.push({ z: Math.min(p.z, q.z) - .001, draw: () => {
+            g.beginPath(); g.moveTo(p.x, p.y); g.quadraticCurveTo((p.x + q.x) / 2, (p.y + q.y) / 2 + sag, q.x, q.y);
+            g.strokeStyle = 'rgba(20,14,6,.95)'; g.lineWidth = Math.max(1.3, r * .26); g.stroke();
+            g.strokeStyle = 'rgba(226,196,136,.6)'; g.lineWidth = Math.max(.5, r * .09); g.stroke();
+        } });
+    }
+    const last = Math.round(shown);
+    const put = (img: HTMLCanvasElement, s: number, x: number, y: number, a: number) => { g.save(); g.translate(x, y); if (a) g.rotate(a); g.drawImage(img, -s / 2, -s / 2, s, s); g.restore(); };
+    for (const p of placed) ops.push({ z: p.z, draw: () => {
+        if (p.it.sep) {
+            halo(g, p.x, p.y, r * 1.3, (shown >= p.it.k - .01 ? .3 : 0) + (still ? 0 : .7 * glowAt(dividerAt.get(p.it.k) ?? 0, now, 1100)));
+            put(P.sep, P.sepSize, p.x, p.y, p.a);
+        } else {
+            if (p.it.k === last) halo(g, p.x, p.y, r, still ? .5 : .4 + .6 * glowAt(arrived, now, 650));
+            put(P.beads[(p.it.k * 7) % 3]!, P.bead, p.x, p.y, rotate ? p.a : 0);
+        }
+    } });
+    ops.sort((a, b) => a.z - b.z);
+    for (const op of ops) op.draw();
+    // The head bead and tassel lie from the join and swing on it.
     if (dt > 0 && !still) { windClock += dt; swing = swingStep(swing, dt, 0, 1.4 * Math.sin(windClock * 1.3) + .8 * Math.sin(windClock * .71 + 1)); }
     g.save(); g.translate(J.x, J.y); g.rotate(swing.m);
     if (f.strand.ending) halo(g, 0, L.head * .48, L.head * .42, (ended ? .35 : 0) + (still ? 0 : .65 * glowAt(endedAt, now, 1400)));
-    const tl = HANG - L.head - 2;
-    g.save(); g.translate(0, (HEAD_H - 9) * hk); g.scale(tl * .62 / 62, tl / 60); g.translate(0, -139);
+    const tl = HANG - L.head - 2, tsh = g.createRadialGradient(6, L.head + tl * .55, 0, 6, L.head + tl * .55, tl * .6);
+    tsh.addColorStop(0, 'rgba(0,10,5,.45)'); tsh.addColorStop(1, 'rgba(0,10,5,0)'); g.fillStyle = tsh; g.fillRect(-tl * .6, L.head, tl * 1.3, tl * 1.2);
+    g.save(); g.translate(0, (HEAD_H - 9) * hk); g.scale(tl * 1.05 / 62, tl / 60); g.translate(0, -139);
     drawTassel(g, A(f).threads, swing, windClock);
     g.restore();
     g.drawImage(P.head, -P.headW / 2, -3 * hk, P.headW, P.headH);
     g.restore();
+}
+/** A tap: the bead crossing pulls its neighbours along the cord towards the counting point, they spring back with a little
+ * overshoot, and a ripple runs out along the strand both ways and dies away. Quick taps add together. Only the drawing moves. */
+let pulls: { m: number; t0: number }[] = [];
+function pullAt(k: number): void {
+    if (reducedMotion() || !layout) return;
+    const m = layout.items.findIndex(it => !it.sep && it.k === k);
+    if (m < 0) return;
+    pulls.push({ m, t0: performance.now() });
+    if (pulls.length > 6) pulls.shift();
+}
+/** How far piece `i` is pulled along the cord (px) and lifted off its line (px) by the recent taps, at time `now`. */
+export function pullOffset(i: number, now: number, list: readonly { m: number; t0: number }[], pitch: number, r: number): { along: number; off: number } {
+    let along = 0, off = 0;
+    for (const p of list) {
+        const t = (now - p.t0) / 1000, d = i - p.m, ad = Math.abs(d);
+        if (t < 0 || t > 1.2) continue;
+        if (d && ad <= 10) along += (d > 0 ? -1 : .8) * .5 * pitch * Math.exp(-ad / 3) * 1.6 * Math.exp(-t / .2) * Math.sin(t * 12);
+        const tt = t - ad * .03;
+        if (tt > 0 && ad <= 24) off += r * .6 * Math.exp(-ad / 7) * Math.sin(tt * 16) * Math.exp(-tt / .28);
+    }
+    return { along, off };
 }
 const A = (f: NightFrame) => art(f.design, f.shape);
 function frameLoop(now: number): void {
@@ -668,8 +765,9 @@ export function mountNightBeads(el: HTMLElement, next: NightFrame): void {
     el.querySelector('.night-canvases')!.append(skyCanvas, strandCanvas);
     fit(); drawSky(); listen();
     watch?.disconnect();
-    if (typeof ResizeObserver === 'function') { watch = new ResizeObserver(() => relayout(el)); for (const part of el.querySelectorAll('.night-head, .night-glass')) watch.observe(part); }
+    if (typeof ResizeObserver === 'function') { watch = new ResizeObserver(() => relayout(el)); for (const part of el.querySelectorAll('.night-top, .night-head, .night-glass')) watch.observe(part, { box: 'border-box' }); }
     void document.fonts?.ready.then(() => relayout(el));
+    document.fonts?.addEventListener?.('loadingdone', () => relayout(el), { once: true });
     for (const t of settling) clearTimeout(t);
     settling = [400, 1500].map(ms => setTimeout(() => relayout(el), ms));
     const now = performance.now(), place = placeOf(next.count, next.strand);
@@ -683,8 +781,8 @@ export function mountNightBeads(el: HTMLElement, next: NightFrame): void {
     const step = place.counted - target;
     if (step) {
         // One bead crosses in about a fifth of a second; quick taps keep pulling from wherever the strand has got to.
-        tween(place.counted, Math.abs(step) === 1 ? 220 : Math.min(700, 240 + Math.abs(place.counted - shown) * 22));
-        if (step === 1) { jolt(target % 2 ? 1 : -1); if (next.strand.marks.includes(place.counted)) { dividerAt.set(place.counted, now); jolt(1.4); } }
+        tween(place.counted, Math.abs(step) === 1 ? 240 : Math.min(700, 240 + Math.abs(place.counted - shown) * 22));
+        if (step === 1) { pullAt(place.counted); jolt(target % 2 ? 2 : -2); if (next.strand.marks.includes(place.counted)) { dividerAt.set(place.counted, now); jolt(1.4); } }
     }
     if (place.ended && !ended) { endedAt = now; jolt(2.2); }
     target = place.counted; ended = place.ended;
@@ -692,6 +790,7 @@ export function mountNightBeads(el: HTMLElement, next: NightFrame): void {
 }
 function relayout(el: HTMLElement): void { if (stage === el && frame) { fit(); drawSky(); drawStrand(performance.now()); } }
 export function unmountNightBeads(): void {
+    pulls = [];
     watch?.disconnect(); watch = null;
     for (const t of settling) clearTimeout(t); settling = [];
     cancelAnimationFrame(raf); raf = 0; anim = null; lastFrame = 0; lastVs = 0; swing = { ...SWING_REST }; chain = makeChain(0);

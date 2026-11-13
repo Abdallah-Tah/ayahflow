@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { initialState, validateState, STATE_VERSION, TASBIH_THEMES, NIGHT_DESIGNS, NIGHT_SHAPES, NIGHT_SKIES, defaultNightBeads } from '../www/js/engine.js';
 import { COUNTERS } from '../www/js/adhkar.js';
-import { phoneticFor, cycleFor, markersFor, autoSkyAt, stepChoice, swingStep, SWING_REST, makeChain, chainStep, strandFor, placeOf, crossing, loopLine, beadRadius } from '../www/js/night-beads.js';
+import { phoneticFor, cycleFor, markersFor, autoSkyAt, stepChoice, swingStep, SWING_REST, makeChain, chainStep, strandFor, placeOf, crossing, drapeLine, beadRadius, pullOffset } from '../www/js/night-beads.js';
 import { counter, TASBIH_VARIANTS } from '../www/js/adhkar.js';
 
 const read = p => readFileSync(new URL(p, import.meta.url), 'utf8');
@@ -87,17 +87,50 @@ test('A count puts each bead on one side or the other: 32 → 33 → 34, 65 → 
     assert.equal(crossing(5, 4.5), .5); assert.ok(crossing(5, 4.25) > crossing(5, 4.75), 'it crosses smoothly');
 });
 
-test('The loop: a closed line inside its box, pinched at the bottom where the head bead hangs; the beads fit it', () => {
-    const pts = loopLine(370, 400);
-    assert.equal(pts.length, 480);
-    assert.ok(pts.every(p => p.x >= -1e-9 && p.x <= 370 + 1e-9 && p.y >= -1e-9 && p.y <= 400 + 1e-9));
-    assert.ok(pts[0].y > 399 && Math.abs(pts[0].x - 185) < 20, 'it starts at the lowest point, near the middle');
-    assert.ok(pts[60].x < pts[0].x && pts[420].x > pts[0].x, 'left side first, then round to the right');
-    assert.notEqual(pts[120].x, 370 - pts[360].x, 'not perfectly symmetric: hand-strung');
+test('Visual check: the strand lies loose on the cloth, coiled and layered, never a circle or an ellipse', () => {
+    const w = 366, h = 330, pts = drapeLine(w, h);
+    assert.ok(pts.every(p => p.x >= -1e-9 && p.x <= w + 1e-9 && p.y >= -1e-9 && p.y <= h + 1e-9), 'it stays inside its box');
+    assert.ok(Math.abs(pts[0].x - w / 2) < 12 && pts[0].y > h * .75, 'the head bead hangs low, in the middle');
+    assert.ok(pts.some(p => p.x < w * .35 && p.y > pts[0].y + 15) && pts.some(p => p.x > w * .65 && p.y > pts[0].y + 15), 'the near strand dips lower on both sides of the tassel');
+    // Not a circle or an ellipse: its distance from its centre varies a great deal.
+    const cx = pts.reduce((a, p) => a + p.x, 0) / pts.length, cy = pts.reduce((a, p) => a + p.y, 0) / pts.length;
+    const rad = pts.map(p => Math.hypot((p.x - cx) / w, (p.y - cy) / h)), mean = rad.reduce((a, b) => a + b, 0) / rad.length;
+    const spread = Math.sqrt(rad.reduce((a, b) => a + (b - mean) ** 2, 0) / rad.length) / mean;
+    assert.ok(spread > .3, `uneven drape (spread ${spread.toFixed(2)})`);
+    // It coils over itself, and the crossing strand lies on top.
+    const seg = (i) => [pts[i], pts[(i + 3) % pts.length]], cross = (a, b, c, d) => { const o = (p, q, r) => Math.sign((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x)); return o(a, b, c) !== o(a, b, d) && o(c, d, a) !== o(c, d, b); };
+    let crossings = 0;
+    for (let i = 0; i < pts.length; i += 3) for (let j = i + 9; j < pts.length - 3; j += 3) { const [a, b] = seg(i), [c, d] = seg(j); if (cross(a, b, c, d)) crossings++; }
+    assert.ok(crossings >= 2, `the strand crosses itself (${crossings})`);
+    assert.ok(new Set(pts.map(p => Math.round(p.z))).size >= 3, 'three layers deep');
+    // Not left-right mirrored.
+    const mirrored = pts.filter((p, i) => i % 30 === 0).every(p => pts.some(q => Math.hypot(q.x - (w - p.x), q.y - p.y) < 4));
+    assert.equal(mirrored, false);
+    // The beads are a good size on a phone: 99 beads of at least 6 px radius (12 pt across) in this space.
     let len = 0; for (let i = 1; i <= pts.length; i++) len += Math.hypot(pts[i % pts.length].x - pts[i - 1].x, pts[i % pts.length].y - pts[i - 1].y);
     const r = beadRadius(len, 99, 2);
-    assert.ok(r > 5 && r < 8, `a phone-sized loop holds 99 beads of ${r.toFixed(2)} px`);
-    assert.ok(beadRadius(len, 30, 2) > 13, 'thirty beads would be large, so the drawing caps them and shrinks the loop');
+    assert.ok(r >= 6.5, `bead radius ${r.toFixed(2)} px on an iPhone-sized cloth`);
+});
+
+test('Visual check: cream dhikr panel, an emerald arch for the count, the prayer picture over velvet', () => {
+    assert.match(css, /\.night-glass\{[^}]*background:linear-gradient\(#fbf4e2,#efe2c0\);border:1\.5px solid #c9a252/);
+    assert.match(css, /\.night-text\{[^}]*color:#123d2a/);
+    assert.match(module_, /function ornament\(g: G, cx: number, cy: number, size: number, progress: number\)/);
+    assert.match(module_, /function paintScene\(/); assert.match(module_, /the nap of the velvet/);
+    assert.match(module_, /\/\/ Contact shadows on the velvet, under every piece\./);
+    assert.match(module_, /ops\.sort\(\(a, b\) => a\.z - b\.z\)/, 'crossing strands are drawn in depth order');
+    assert.match(module_, /if \(step === 1\) \{ pullAt\(place\.counted\);/, 'a tap pulls the neighbours, not only the one bead');
+});
+
+test('A tap visibly pulls the neighbours towards the counting point, ripples outward, and settles', () => {
+    const tap = [{ m: 40, t0: 0 }], pitch = 14, r = 7, at = (i, ms) => pullOffset(i, ms, tap, pitch, r);
+    assert.ok(at(41, 110).along < -3 && at(39, 110).along > 2, 'both neighbours move towards the bead being pulled, by a good part of a bead');
+    assert.ok(Math.abs(at(41, 110).along) > Math.abs(at(46, 110).along) * 3, 'near beads move most');
+    assert.equal(at(40, 110).along, 0, 'the bead itself is moved by the count, not by this');
+    assert.ok(Math.abs(at(52, 80).off) < .01 && Math.abs(at(52, 420).off) > .3, 'the ripple reaches beads further along a little later');
+    for (const i of [30, 39, 41, 52]) { const later = at(i, 1100); assert.ok(Math.abs(later.along) < .3 && Math.abs(later.off) < .3, 'settled within about a second'); }
+    assert.deepEqual(pullOffset(41, 500, [], pitch, r), { along: 0, off: 0 }, 'no taps, no pull');
+    assert.match(module_, /const pull = still \? \{ along: 0, off: 0 \} : pullOffset\(/, 'Reduce Motion: no pull');
 });
 
 test('Auto sky follows the five prayer times for the saved place, across midnight, and the phone clock without them', () => {
@@ -179,7 +212,7 @@ test('Nothing is drawn in the background, and the sky never restarts the session
 
 test('Quick taps: the drawing follows the count from wherever it has got to, and never decides it', () => {
     assert.match(module_, /const now = performance\.now\(\), place = placeOf\(next\.count, next\.strand\);/);
-    assert.match(module_, /tween\(place\.counted, Math\.abs\(step\) === 1 \? 220 :/);
+    assert.match(module_, /tween\(place\.counted, Math\.abs\(step\) === 1 \? 240 :/);
     assert.match(module_, /anim = \{ from: shown, to, t0: performance\.now\(\), ms \};/, 'a new tap starts from where the strand is, not from the last count');
     assert.match(app, /strand: strandFor\(c\.steps, c\.total\)/g);
     // Laid out again when the words above change size, when fonts arrive, and just after opening (safe areas on first launch).
