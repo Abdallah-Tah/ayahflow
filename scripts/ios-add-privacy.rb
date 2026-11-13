@@ -14,3 +14,20 @@ else
   project.save
   puts 'PrivacyInfo.xcprivacy added to the App target resources'
 end
+
+# The widget extension is its own bundle and reads UserDefaults (the page it last showed), so it carries its own manifest:
+# ios/App/AyahFlowWidget/PrivacyInfo.xcprivacy (UserDefaults, reason CA92.1; nothing collected, no tracking).
+widget = project.targets.find { |t| t.name == 'AyahFlowWidget' }
+wgroup = project.main_group['AyahFlowWidget']
+if widget && wgroup
+  if widget.resources_build_phase.files_references.any? { |f| f.path == 'PrivacyInfo.xcprivacy' }
+    puts 'PrivacyInfo.xcprivacy already in the AyahFlowWidget target'
+  else
+    wref = wgroup.files.find { |f| f.path == 'PrivacyInfo.xcprivacy' } || wgroup.new_file('PrivacyInfo.xcprivacy')
+    widget.add_resources([wref])
+    project.save
+    puts 'PrivacyInfo.xcprivacy added to the AyahFlowWidget target resources'
+  end
+else
+  puts 'AyahFlowWidget target not found: run scripts/ios-add-widget.rb first'
+end
