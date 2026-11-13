@@ -6,7 +6,7 @@
 import { tr, formatNumber } from './i18n.js';
 import { ayahMarker, surahBanner } from './icons.js';
 import { chapter, verse, juzOf, hizbOf, pageOf, pageAyahs, translation, JUZ_STARTS, PAGE_COUNT, TRANSLATION_SOURCE } from './data.js';
-import type { AppState, Locale, ReadingLayout } from './engine.js';
+import { shownQuranFont, type AppState, type Locale, type ReadingLayout } from './engine.js';
 
 const esc = (text: string) => text.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 const arabicDigits = new Intl.NumberFormat('ar-u-nu-arab');
@@ -40,9 +40,9 @@ export const QURAN_FONTS: readonly QuranFontOption[] = [
     { id: 'amiri', family: 'AyahFlow Quran Amiri',
         name: ['Amiri Quran', 'Amiri Quran', 'أميري للقرآن'],
         note: ['A classic Naskh; letters differ from the Madinah hand. Open licence (OFL). Adjusted here: the sukun drawn as the jazm and a shorter final meem, as in the print.', 'Un naskh classique ; les lettres diffèrent de la calligraphie de Médine. Licence libre (OFL). Ajustée ici : soukoun dessiné comme le jazm et mîm final plus court, comme dans l’imprimé.', 'خط نسخ كلاسيكي تختلف حروفه عن خط مصحف المدينة. برخصة مفتوحة (OFL). عُدّل هنا: السكون برسم الجزم، والميم الأخيرة أقصر كما في المطبوع.'] },
-    { id: 'me-quran', family: 'me_quran',
+    { id: 'me-quran', family: null,
         name: ['me_quran', 'me_quran', 'me_quran'],
-        note: ['Unmodified; free for non-commercial use (Meor Ridzuan). With this text: the sukun is drawn as a round circle, which in the Mushaf marks a silent letter, and words sit close together.', 'Non modifiée ; gratuite pour un usage non commercial (Meor Ridzuan). Avec ce texte : le soukoun est dessiné en cercle rond, qui marque une lettre muette dans le Mushaf, et les mots sont serrés.', 'دون تعديل؛ مجاني للاستخدام غير التجاري (مِئور رضوان). مع هذا النص: يُرسم السكون دائرة مستديرة، وهي في المصحف علامة الحرف الزائد، والكلمات متقاربة.'] },
+        note: ['Not included in this version: its licence allows non-commercial use only, and permission for app-store distribution has not been confirmed. If you had chosen it, your choice is kept and the Madinah font is shown.', 'Non incluse dans cette version : sa licence n’autorise que l’usage non commercial, et l’autorisation pour une distribution sur les boutiques n’a pas été confirmée. Si vous l’aviez choisie, votre choix est conservé et la police de Médine est affichée.', 'غير مضمَّن في هذه النسخة: رخصته تجيز الاستخدام غير التجاري فقط، ولم يُتأكَّد من الإذن بتوزيعه عبر المتاجر. إن كنت اخترته فاختيارك محفوظ ويُعرض خط مصحف المدينة.'] },
     { id: 'kfgqpc-hafs', family: null,
         name: ['KFGQPC Uthmanic Hafs', 'KFGQPC Uthmanic Hafs', 'خط حفص العثماني (مجمع الملك فهد)'],
         note: ['Not available: made for the King Fahd Complex’s own text encoding. With this text it draws the sukun round and the small rounded zero as a dotted circle, and its licence forbids changes.', 'Indisponible : conçue pour le codage propre au Complexe du Roi Fahd. Avec ce texte, elle dessine le soukoun rond et le petit zéro arrondi comme un cercle pointillé, et sa licence interdit toute modification.', 'غير متاح: صُمّم لترميز نص مجمع الملك فهد. مع هذا النص يرسم السكون مستديرًا والصفر المستدير الصغير دائرةً منقطة، ورخصته تمنع التعديل.'] },
@@ -58,7 +58,7 @@ export const QURAN_FONTS: readonly QuranFontOption[] = [
 export function quranFontChooser(state: AppState): string {
     const l = state.locale, words = verse(7, 38).split(' ').slice(0, 6).join(' ');
     const card = (f: QuranFontOption) => {
-        const on = state.quranFont === f.id;
+        const on = shownQuranFont(state.quranFont) === f.id;
         return `<button class="f-card${on ? ' on' : ''}" data-action="quran-font" data-font="${f.id}" aria-pressed="${on}"><span class="f-head"><span class="s-radio" aria-hidden="true"></span><span class="f-name">${esc(f.name[L(l)])}</span>${on ? `<span class="s-badge">${esc(w('selected', l))}</span>` : ''}</span><span class="f-prev" lang="ar" dir="rtl" style="font-family:'${f.family}',serif">${esc(words)}</span><span class="f-note">${esc(f.note[L(l)])}</span></button>`;
     };
     const others = QURAN_FONTS.filter(f => !f.family).map(f => `<li><strong>${esc(f.name[L(l)])}</strong><span>${esc(f.note[L(l)])}</span></li>`).join('');

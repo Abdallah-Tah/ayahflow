@@ -57,6 +57,8 @@ All adhkar carry `reviewStatus: awaiting-scholar-review`, shown in the app. Tran
 
 ## Audio mapping
 
+**2026-11-13.** Every offered reciter now streams from Islamic Network (`cdn.islamic.network/quran/audio/{bitrate}/{edition}/{globalAyah}.mp3`); reciters whose only source was EveryAyah, the whole-surah reciter from MP3Quran and the online athan library are withheld from the distribution candidate. See `RIGHTS-INVENTORY.md`.
+
 Reference URL pattern:
 
 `https://cdn.islamic.network/quran/audio/128/ar.alafasy/{globalAyah}.mp3`

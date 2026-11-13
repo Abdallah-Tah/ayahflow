@@ -8,6 +8,10 @@ export type Theme = 'system' | 'light' | 'dark';
 export type ArabicSize = 's' | 'm' | 'l' | 'xl';
 /** The font the Quran's Arabic is drawn in (src/mushaf.ts QURAN_FONTS); the text is the same in every one. */
 export const QURAN_FONT_IDS = ['madina', 'amiri', 'me-quran'] as const;
+/** Fonts this build ships. 'me-quran' stays a valid saved value (old saves and backups keep it) but its font is not in
+ * the distribution candidate (non-commercial licence, docs/RIGHTS-INVENTORY.md); the Madinah font is shown for it. */
+export const OFFERED_QURAN_FONTS: readonly string[] = ['madina', 'amiri'];
+export const shownQuranFont = (id: string): string => OFFERED_QURAN_FONTS.includes(id) ? id : 'madina';
 export type QuranFont = typeof QURAN_FONT_IDS[number];
 export type ReadingLayout = 'cards' | 'flow' | 'page';
 /** Reader surface: Classic (warm paper), Night (charcoal green) or Auto (follows the app theme). */

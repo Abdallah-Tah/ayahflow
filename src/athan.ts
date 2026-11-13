@@ -4,6 +4,11 @@ import ATHAN_DATA, { type AthanRecording, type OnlineAthan } from './athan-data.
 export type { AthanRecording, OnlineAthan };
 export const ONLINE_RECORDINGS: readonly OnlineAthan[] = ATHAN_DATA.online.recordings;
 export const ONLINE_PROVIDER = ATHAN_DATA.online;
+/** Whether new downloads from the online library are offered in this build. The provider's published terms cover its
+ * Quran recitations and do not name the athan files on cdn.aladhan.com (docs/RIGHTS-INVENTORY.md, 2026-11-13), so the
+ * library is withheld until permission is confirmed: nothing new is streamed or downloaded. Recordings a user already
+ * downloaded stay on their device, listed and usable, and can still be removed. */
+export const ONLINE_ATHAN_OFFERED: boolean = false;
 export function online(id: string): OnlineAthan | null { return ONLINE_RECORDINGS.find(r => r.id === id) ?? null; }
 export function fromBase64(b64: string): ArrayBuffer { const s = atob(b64), out = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i); return out.buffer; }
 export const ATHAN_RECORDINGS: readonly AthanRecording[] = ATHAN_DATA.recordings;

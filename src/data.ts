@@ -57,44 +57,62 @@ export function chapter(id: number): Surah { const result = Number.isInteger(id)
 export function verse(surah: number, ayah: number): string { const text = Number.isInteger(ayah) && ayah >= 1 ? chapter(surah).verses[ayah - 1] : undefined; if (!text)
     throw new Error('Ayah outside chapter'); return text; }
 /** Reciters for the Quran audio (one recording per ayah, so a single verse, a passage or a surah can be played and the
- * reader can follow the ayah being recited). Streamed only after the user turns on online recitation, from the named
- * provider: Islamic Network (cdn.islamic.network, the source earlier builds used for Alafasy) or EveryAyah
- * (everyayah.com). Rights stay with the reciters and providers. Only reciters with a complete Hafs 'an 'Asim set of
- * ayah files are listed; reciters published only as whole surahs are left out, as no single ayah can be played. */
-export interface QuranReciter { id: string; name: { en: string; fr: string; ar: string }; provider: 'Islamic Network' | 'EveryAyah'; folder: string }
-const reciter = (id: string, en: string, ar: string, folder: string, provider: QuranReciter['provider'] = 'EveryAyah'): QuranReciter => ({ id, name: { en, fr: en, ar }, provider, folder });
-export const QURAN_RECITERS: readonly QuranReciter[] = [
-    reciter('alafasy', 'Mishary Alafasy', 'مشاري العفاسي', 'ar.alafasy', 'Islamic Network'),
-    reciter('ali-jaber', 'Ali Jaber', 'علي جابر', 'Ali_Jaber_64kbps'),
-    reciter('shuraim', 'Saud Al-Shuraim', 'سعود الشريم', 'Saood_ash-Shuraym_128kbps'),
-    reciter('sudais', 'Abdul Rahman Al-Sudais', 'عبد الرحمن السديس', 'Abdurrahmaan_As-Sudais_192kbps'),
-    reciter('maher', 'Maher Al-Muaiqly', 'ماهر المعيقلي', 'MaherAlMuaiqly128kbps'),
-    reciter('yasser', 'Yasser Al-Dosari', 'ياسر الدوسري', 'Yasser_Ad-Dussary_128kbps'),
-    reciter('juhany', 'Abdullah Al-Juhany', 'عبد الله الجهني', 'Abdullaah_3awwaad_Al-Juhaynee_128kbps'),
-    reciter('qatami', 'Nasser Al-Qatami', 'ناصر القطامي', 'Nasser_Alqatami_128kbps'),
-    reciter('ghamdi', 'Saad Al-Ghamdi', 'سعد الغامدي', 'Ghamadi_40kbps'),
-    reciter('budair', 'Salah Al-Budair', 'صلاح البدير', 'Salah_Al_Budair_128kbps'),
-    reciter('hudhaify', 'Ali Al-Hudhaify', 'علي الحذيفي', 'Hudhaify_128kbps'),
-    reciter('shatri', 'Abu Bakr Al-Shatri', 'أبو بكر الشاطري', 'Abu_Bakr_Ash-Shaatree_128kbps'),
-    reciter('ajamy', 'Ahmed Al-Ajamy', 'أحمد العجمي', 'ahmed_ibn_ali_al_ajamy_128kbps'),
-    reciter('fares', 'Fares Abbad', 'فارس عباد', 'Fares_Abbad_64kbps'),
-    reciter('ayyoub', 'Muhammad Ayyoub', 'محمد أيوب', 'Muhammad_Ayyoub_128kbps'),
-    reciter('jibreel', 'Muhammad Jibreel', 'محمد جبريل', 'Muhammad_Jibreel_128kbps'),
-    reciter('husary', 'Mahmoud Khalil Al-Husary', 'محمود خليل الحصري', 'Husary_128kbps'),
-    reciter('minshawi', 'Muhammad Siddiq Al-Minshawi', 'محمد صديق المنشاوي', 'Minshawy_Murattal_128kbps'),
-    reciter('abdulbasit', 'Abdul Basit Abdul Samad', 'عبد الباسط عبد الصمد', 'Abdul_Basit_Murattal_192kbps'),
+ * reader can follow the ayah being recited). Streamed only after the user turns on online recitation.
+ *
+ * Distribution (docs/RIGHTS-INVENTORY.md, checked 2026-11-13). Offered reciters stream from Islamic Network
+ * (cdn.islamic.network), whose published terms allow streaming and downloading the recitations for personal and
+ * educational use; each edition and bitrate below was checked on the CDN (first and last ayah). Reciters whose only
+ * source here is EveryAyah (everyayah.com), which publishes no terms for its audio, are `withheld`: kept in the code and
+ * still valid as a saved choice or in a backup, but not offered and never requested; playback falls back to the default
+ * reciter, and the screens say so. Removing `withheld` from an entry, once permission is in hand, offers it again.
+ * Rights stay with the reciters. */
+export interface QuranReciter { id: string; name: { en: string; fr: string; ar: string }; provider: 'Islamic Network' | 'EveryAyah'; folder: string; bitrate: number; withheld?: true }
+const reciter = (id: string, en: string, ar: string, folder: string, bitrate: number): QuranReciter => ({ id, name: { en, fr: en, ar }, provider: 'Islamic Network', folder, bitrate });
+const withheld = (id: string, en: string, ar: string, folder: string): QuranReciter => ({ id, name: { en, fr: en, ar }, provider: 'EveryAyah', folder, bitrate: 0, withheld: true });
+/** Every reciter the app has known, offered or withheld (a saved choice of any of them stays valid). */
+export const ALL_RECITERS: readonly QuranReciter[] = [
+    reciter('alafasy', 'Mishary Alafasy', 'مشاري العفاسي', 'ar.alafasy', 128),
+    withheld('ali-jaber', 'Ali Jaber', 'علي جابر', 'Ali_Jaber_64kbps'),
+    reciter('shuraim', 'Saud Al-Shuraim', 'سعود الشريم', 'ar.saoodshuraym', 64),
+    reciter('sudais', 'Abdul Rahman Al-Sudais', 'عبد الرحمن السديس', 'ar.abdurrahmaansudais', 192),
+    reciter('maher', 'Maher Al-Muaiqly', 'ماهر المعيقلي', 'ar.mahermuaiqly', 128),
+    withheld('yasser', 'Yasser Al-Dosari', 'ياسر الدوسري', 'Yasser_Ad-Dussary_128kbps'),
+    withheld('juhany', 'Abdullah Al-Juhany', 'عبد الله الجهني', 'Abdullaah_3awwaad_Al-Juhaynee_128kbps'),
+    withheld('qatami', 'Nasser Al-Qatami', 'ناصر القطامي', 'Nasser_Alqatami_128kbps'),
+    withheld('ghamdi', 'Saad Al-Ghamdi', 'سعد الغامدي', 'Ghamadi_40kbps'),
+    withheld('budair', 'Salah Al-Budair', 'صلاح البدير', 'Salah_Al_Budair_128kbps'),
+    reciter('hudhaify', 'Ali Al-Hudhaify', 'علي الحذيفي', 'ar.hudhaify', 128),
+    reciter('shatri', 'Abu Bakr Al-Shatri', 'أبو بكر الشاطري', 'ar.shaatree', 128),
+    reciter('ajamy', 'Ahmed Al-Ajamy', 'أحمد العجمي', 'ar.ahmedajamy', 128),
+    withheld('fares', 'Fares Abbad', 'فارس عباد', 'Fares_Abbad_64kbps'),
+    reciter('ayyoub', 'Muhammad Ayyoub', 'محمد أيوب', 'ar.muhammadayyoub', 128),
+    reciter('jibreel', 'Muhammad Jibreel', 'محمد جبريل', 'ar.muhammadjibreel', 128),
+    reciter('husary', 'Mahmoud Khalil Al-Husary', 'محمود خليل الحصري', 'ar.husary', 128),
+    withheld('minshawi', 'Muhammad Siddiq Al-Minshawi', 'محمد صديق المنشاوي', 'Minshawy_Murattal_128kbps'),
+    reciter('abdulbasit', 'Abdul Basit Abdul Samad', 'عبد الباسط عبد الصمد', 'ar.abdulsamad', 64),
 ];
+/** The reciters offered in this build. */
+export const QURAN_RECITERS: readonly QuranReciter[] = ALL_RECITERS.filter(r => !r.withheld);
 /** The reciter earlier builds always played. */
 export const DEFAULT_RECITER = 'alafasy';
-export const isQuranReciter = (id: unknown): id is string => QURAN_RECITERS.some(r => r.id === id);
+/** A known reciter id, offered or withheld: what a save or a backup may hold. */
+export const isQuranReciter = (id: unknown): id is string => ALL_RECITERS.some(r => r.id === id);
+/** A reciter that can be chosen and played in this build. */
+export const isOfferedReciter = (id: unknown): id is string => QURAN_RECITERS.some(r => r.id === id);
+/** The saved choice, when it is a reciter this build withholds (so the screens can explain the fallback); else null. */
+export const withheldReciter = (id: string): QuranReciter | null => ALL_RECITERS.find(r => r.id === id && r.withheld) ?? null;
+/** The reciter that plays for a saved choice: the choice itself when offered, otherwise the default. */
 export function quranReciter(id: string): QuranReciter { return QURAN_RECITERS.find(r => r.id === id) ?? QURAN_RECITERS[0]!; }
 /** Reciters published only as whole surahs (one file per surah, no ayah timings), from MP3Quran (cdn.mp3quran.net),
  * added at the owner's request. A full surah can be played in their voice; one ayah, a passage, or following the ayah
- * being recited cannot, so they are never the reciter for those. Rights stay with the reciter and the provider. */
-export interface SurahReciter { id: string; name: { en: string; fr: string; ar: string }; provider: 'MP3Quran'; base: string }
-export const SURAH_RECITERS: readonly SurahReciter[] = [
-    { id: 'badr-turki', name: { en: 'Badr Al-Turki', fr: 'Badr Al-Turki', ar: 'بدر التركي' }, provider: 'MP3Quran', base: 'https://cdn.mp3quran.net/audio/badr-turki/r1/' },
+ * being recited cannot, so they are never the reciter for those. Rights stay with the reciter and the provider.
+ * Distribution: MP3Quran publishes no terms for its audio or API (checked 2026-11-13), so these are withheld from this
+ * build until permission is confirmed: SURAH_RECITERS, the offered list, is empty and nothing is requested from MP3Quran. */
+export interface SurahReciter { id: string; name: { en: string; fr: string; ar: string }; provider: 'MP3Quran'; base: string; withheld?: true }
+export const ALL_SURAH_RECITERS: readonly SurahReciter[] = [
+    { id: 'badr-turki', name: { en: 'Badr Al-Turki', fr: 'Badr Al-Turki', ar: 'بدر التركي' }, provider: 'MP3Quran', base: 'https://cdn.mp3quran.net/audio/badr-turki/r1/', withheld: true },
 ];
+export const SURAH_RECITERS: readonly SurahReciter[] = ALL_SURAH_RECITERS.filter(r => !r.withheld);
 export function surahAudioUrl(surah: number, reciterId: string): string {
     chapter(surah);
     const r = SURAH_RECITERS.find(x => x.id === reciterId);
@@ -103,8 +121,6 @@ export function surahAudioUrl(surah: number, reciterId: string): string {
 }
 /** The ayah an audioUrl() plays (any reciter); null for any other audio (athan, own recordings). */
 export function ayahOfAudioUrl(url: string): [number, number] | null {
-    const e = /^https:\/\/everyayah\.com\/data\/[\w.-]+\/(\d{3})(\d{3})\.mp3$/.exec(url);
-    if (e) { const s = Number(e[1]), a = Number(e[2]); try { verse(s, a); return [s, a]; } catch { return null; } }
     const m = /^https:\/\/cdn\.islamic\.network\/quran\/audio\/\d+\/ar\.[a-z]+\/(\d+)\.mp3$/.exec(url);
     if (!m) return null;
     const g = Number(m[1]), s = SURAH_DATA.find(x => g >= x.firstGlobal && g < x.firstGlobal + x.count);
@@ -113,8 +129,8 @@ export function ayahOfAudioUrl(url: string): [number, number] | null {
 export function audioUrl(surah: number, ayah: number, reciterId = DEFAULT_RECITER): string {
     verse(surah, ayah);
     const r = quranReciter(reciterId);
-    return r.provider === 'Islamic Network' ? `https://cdn.islamic.network/quran/audio/128/${r.folder}/${chapter(surah).firstGlobal + ayah - 1}.mp3`
-        : `https://everyayah.com/data/${r.folder}/${String(surah).padStart(3, '0')}${String(ayah).padStart(3, '0')}.mp3`;
+    // quranReciter() only ever returns an offered reciter, and every offered reciter streams from Islamic Network.
+    return `https://cdn.islamic.network/quran/audio/${r.bitrate}/${r.folder}/${chapter(surah).firstGlobal + ayah - 1}.mp3`;
 }
 export type RuleId = 'ikhfa' | 'ghunnah' | 'qalqalah' | 'madd';
 export interface Lesson {

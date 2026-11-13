@@ -1,6 +1,6 @@
 import { watchTextSize, textScale, LARGE_TEXT } from './textsize.js';
 import { trailAfter, backFrom, trailAfterSystemBack, type Step } from './trail.js';
-import { SURAH_DATA, LESSONS, chapter, verse, audioUrl, ayahOfAudioUrl, QURAN_RECITERS, quranReciter, isQuranReciter, SURAH_RECITERS, surahAudioUrl, juzOf, pageOf, pageAyahs, PAGE_COUNT, JUZ_STARTS, QURAN_SOURCE, translation, TRANSLATION_SOURCE, type RuleId } from './data.js';
+import { SURAH_DATA, LESSONS, chapter, verse, audioUrl, ayahOfAudioUrl, QURAN_RECITERS, quranReciter, isOfferedReciter, withheldReciter, SURAH_RECITERS, surahAudioUrl, juzOf, pageOf, pageAyahs, PAGE_COUNT, JUZ_STARTS, QURAN_SOURCE, translation, TRANSLATION_SOURCE, type RuleId } from './data.js';
 import { COUNTERS, ROTATION, ROTATION_GROUPS, LIBRARY, LIBRARY_CATEGORIES, TASBIH_VARIANTS, counter, counterPosition, type DhikrCounter, type LibraryDhikr, MOMENTS, GENERAL_MOMENTS, PRAYER_SETS, entriesFor, quranPassages, sourceUrl, parseMomentUrl, currentMoment, momentUrl, type Moment, type AdhkarEntry, type HadithSource, type SmartEvent, type DayWindows } from './adhkar.js';
 import { nativeConfig, autoStatus, backgroundBlocked, timedReminders, windowsFor, sleepWindow, momentDone, momentPreview, mergeDetections, prayerPlace, nextPrayer, athanSchedule, widgetData, timesFor, prayerDayView, suggestedMethod, ayahOfDay, ayahRef, istighfarReminders, rotationReminders, rotationMax, beforeSchedule, athanHomeOnly, TEST_BEFORE_ID, TEST_ATHAN_ID, type TestNotification, type SmartStatus, type WidgetDaily, type AlarmStatus } from './smart.js';
 import { reportMailto } from './support.js';
@@ -10,13 +10,13 @@ import { zakatFigures, parseAmount, GOLD_NISAB_G, SILVER_NISAB_G } from './zakat
 import { drawCard, CARD_TEXTS, CARD_STYLES, NOTE_MAX as CARD_NOTE_MAX, type CardText, type CardStyle } from './cards.js';
 import type { EidId } from './eid-data.js';
 import { mountNightBeads, unmountNightBeads, phoneticFor, autoSkyAt, stepChoice, strandFor, placeOf, type NightFrame, type SkyName, type Strand } from './night-beads.js';
-import { NIGHT_DESIGNS, NIGHT_SHAPES, NIGHT_SKIES, QURAN_FONT_IDS, HIJRI_OFFSETS, OCCASION_REMINDERS, TASBIH_THEMES, type TasbihTheme, stageCounts, REVIEW_STAGES, setHighlight, setNote, reviewHighlight, highlightReviewQueue, HIGHLIGHT_COLORS, NOTE_MAX, READER_SCALE, FAJR_OFFSETS, FAJR_SNOOZES, FAJR_SNOOZE_MINUTES, type HighlightColor } from './engine.js';
+import { NIGHT_DESIGNS, NIGHT_SHAPES, NIGHT_SKIES, QURAN_FONT_IDS, OFFERED_QURAN_FONTS, shownQuranFont, HIJRI_OFFSETS, OCCASION_REMINDERS, TASBIH_THEMES, type TasbihTheme, stageCounts, REVIEW_STAGES, setHighlight, setNote, reviewHighlight, highlightReviewQueue, HIGHLIGHT_COLORS, NOTE_MAX, READER_SCALE, FAJR_OFFSETS, FAJR_SNOOZES, FAJR_SNOOZE_MINUTES, type HighlightColor } from './engine.js';
 import { backup, comparable, initialState, validateState, dayKey, streak, planSession, questionFor, applyAnswer, dueItems, weakItems, completedAccuracy, retention, locateGuess, identicalAyahs, ayahWords, recitedWordIndices, surahRecallQueue, sessionRecap, exportable, completeDhikr, completedToday, setCount, countOn, addCounter, removeCounter, setSalah, salahStatus, setTasbih, tasbihOn, toggleFavorite, markRecent, setTarget, noteQuranOpen, lifetimeCount, CHECK_IN_AFTER, BEFORE_MINUTES, type SalahStatus, MAX_CUSTOM_COUNTERS, ROTATION_INTERVALS, MAX_COUNT, type CustomCounter, PRAYER_METHODS, PRAYERS, type PrayerName, type PlaceKind, type PrayerMethod, type AppState, type Mode, type Locale, type Theme, type ArabicSize, type ReadingLayout, type QueueItem, type Session, type Question, type HifzSession } from './engine.js';
 import { tr, formatNumber, beforeCopy } from './i18n.js';
 import { icon, archArt, ayahMarker, medallion, starEmblem } from './icons.js';
 import { initializeBridge, loadState, saveState, exportRawState, listRecordings, putRecording, deleteRecording, clearLocalData, exportProgress, shareAudio, shareText, shareImage, smartBridge, onDeepLink, scheduleAthan, setWidgetData, nativeAthan, setReminder, isNative, isTemporary, haptic, type Recording } from './storage.js';
 import { playAudio, stopAudio, startRecording, stopRecording, recordingActive, type Clip } from './audio.js';
-import { ATHAN_RECORDINGS, ONLINE_RECORDINGS, ONLINE_PROVIDER, MAX_IMPORT_BYTES, recording, online, bundledUrl, makeAlert, toBase64, fromBase64 } from './athan.js';
+import { ATHAN_RECORDINGS, ONLINE_RECORDINGS, ONLINE_PROVIDER, ONLINE_ATHAN_OFFERED, MAX_IMPORT_BYTES, recording, online, bundledUrl, makeAlert, toBase64, fromBase64 } from './athan.js';
 import { placeCard, setPlaceRadius } from './places.js';
 import { calendarReminders, upcomingFasts, upcomingDays, upcomingOccasions, ramadanSpan, setHijriOffset, hijriBase, islamicOccasions, calendarSpan, type FastReason, type Occasion, type UpcomingItem } from './calendar.js';
 import { qiblaBearing, kaabaDistanceKm, qiblaGuide, nearestAngle, type QiblaHeading } from './qibla.js';
@@ -101,7 +101,7 @@ function newId(): string { if (crypto.randomUUID)
     return crypto.randomUUID(); const b = crypto.getRandomValues(new Uint8Array(16)); b[6] = (b[6]! & 15) | 64; b[8] = (b[8]! & 63) | 128; const hex = [...b].map(v => v.toString(16).padStart(2, '0')).join(''); return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`; }
 const root = document.querySelector<HTMLDivElement>('#app')!;
 const colorScheme = window.matchMedia('(prefers-color-scheme: dark)');
-function applyTheme(): void { setHijriOffset(state.hijriOffset); const resolved = state.theme === 'system' ? (colorScheme.matches ? 'dark' : 'light') : state.theme; document.documentElement.dataset.theme = resolved; document.documentElement.dataset.arabic = state.arabicSize; document.documentElement.dataset.quranFont = state.quranFont; document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.setAttribute('content', resolved === 'dark' ? '#101411' : '#f7f5ee'); }
+function applyTheme(): void { setHijriOffset(state.hijriOffset); const resolved = state.theme === 'system' ? (colorScheme.matches ? 'dark' : 'light') : state.theme; document.documentElement.dataset.theme = resolved; document.documentElement.dataset.arabic = state.arabicSize; document.documentElement.dataset.quranFont = shownQuranFont(state.quranFont); document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.setAttribute('content', resolved === 'dark' ? '#101411' : '#f7f5ee'); }
 colorScheme.addEventListener('change', () => { if (state.theme === 'system') applyTheme(); });
 const t = (key: string) => tr(isTemporary() && key === 'savedToast' ? 'temporarySaved' : isTemporary() && key === 'saveRecording' ? 'keepInSession' : key, state.locale), num = (n: number) => formatNumber(n, state.locale);
 const escapeHtml = (text: unknown): string => String(text).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
@@ -401,14 +401,19 @@ function playQueue(list: [number, number][], label: string): void {
     };
     step(0);
 }
-/** The chosen Quran reciter and where the audio streams from, e.g. "Ali Jaber · EveryAyah". */
+/** The reciter that plays and where the audio streams from, e.g. "Mishary Alafasy · Islamic Network". */
 function reciterCredit(): string { const r = quranReciter(state.quranReciter); return `${escapeHtml(r.name[state.locale])} · ${r.provider}`; }
 /** The Quran reciter choice as a select (Settings, the short recitations). The reader uses its own sheet. */
 function reciterSelect(): string {
-    return `<label class="select-row">${ic('headphones', 16)}<span class="small">${t('quranReciter')}</span><select id="quran-reciter" aria-label="${t('quranReciter')}">${QURAN_RECITERS.map(r => `<option value="${r.id}" ${r.id === state.quranReciter ? 'selected' : ''}>${escapeHtml(r.name[state.locale])}</option>`).join('')}</select></label><p class="tiny muted mb16">${t('reciterNote').replace('{provider}', quranReciter(state.quranReciter).provider)}</p>`;
+    return `<label class="select-row">${ic('headphones', 16)}<span class="small">${t('quranReciter')}</span><select id="quran-reciter" aria-label="${t('quranReciter')}">${QURAN_RECITERS.map(r => `<option value="${r.id}" ${r.id === quranReciter(state.quranReciter).id ? 'selected' : ''}>${escapeHtml(r.name[state.locale])}</option>`).join('')}</select></label>${reciterWithheldNote('tiny muted')}<p class="tiny muted mb16">${t('reciterNote').replace('{provider}', quranReciter(state.quranReciter).provider)}</p>`;
+}
+/** When the saved reciter is one this build does not include: says so, and who plays instead. The choice itself is kept. */
+function reciterWithheldNote(cls: string): string {
+    const w = withheldReciter(state.quranReciter);
+    return w ? `<p class="${cls}" role="note">${escapeHtml(t('reciterWithheld').replace('{name}', w.name[state.locale]).replace('{fallback}', quranReciter(state.quranReciter).name[state.locale]))}</p>` : '';
 }
 async function chooseReciter(id: string): Promise<void> {
-    if (!isQuranReciter(id) || id === state.quranReciter) return;
+    if (!isOfferedReciter(id) || id === state.quranReciter) return;
     // A Quran recitation already playing stops, so the next one is heard in the new voice (athan previews carry on).
     if (queueLabel || recitingAyah) { stopAudio(); queueLabel = ''; }
     await commit({ ...state, quranReciter: id });
@@ -416,8 +421,8 @@ async function chooseReciter(id: string): Promise<void> {
 /** The reciter list from the reader: tap a name to choose it, or ▶ to hear the ayah being read in that voice. */
 function openReciterSheet(): void {
     const d = sheetDialog('reciter-sheet'), [s, a] = [state.readPosition.surah, state.readPosition.ayah];
-    const rows = QURAN_RECITERS.map(r => { const on = r.id === state.quranReciter, name = escapeHtml(r.name[state.locale]); return `<div class="rc-row"><button class="r-btn" data-action="reciter-preview" data-reciter="${r.id}" aria-label="${t('play')}: ${name} · ${s}:${a}">${ic('play', 16)}</button><button class="vs-row grow" data-action="quran-reciter" data-reciter="${r.id}" aria-pressed="${on}"><span class="grow">${name}</span><span class="vs-sub">${r.provider}</span>${on ? ic('check', 16) : ''}</button></div>`; }).join('');
-    d.innerHTML = `<div class="vs-grab" aria-hidden="true"></div><div class="vs-head"><div class="grow"><h2>${t('quranReciter')}</h2><p>${t('reciterSheetNote').replace('{ref}', `${s}:${a}`)}</p></div><button class="r-btn" data-action="sheet-close" aria-label="${t('close')}">${ic('close', 18)}</button></div>${state.audioConsent ? '' : `<p class="vs-fine">${t('audioDisabled')}</p>`}<div class="vs-list">${rows}</div><p class="vs-label">${t('wholeSurahOnly')}</p><p class="vs-fine">${t('wholeSurahNote').replace('{surah}', escapeHtml(chapter(s).name))}</p><div class="vs-list">${SURAH_RECITERS.map(r => `<button class="vs-row" data-action="surah-play" data-reciter="${r.id}" aria-label="${t('play')}: ${escapeHtml(chapter(s).name)} · ${escapeHtml(r.name[state.locale])}">${ic('play', 16)}<span class="grow">${escapeHtml(r.name[state.locale])}</span><span class="vs-sub">${escapeHtml(chapter(s).name)} · ${r.provider}</span></button>`).join('')}</div><p class="vs-fine">${t('reciterRights')}</p>`;
+    const rows = QURAN_RECITERS.map(r => { const on = r.id === quranReciter(state.quranReciter).id, name = escapeHtml(r.name[state.locale]); return `<div class="rc-row"><button class="r-btn" data-action="reciter-preview" data-reciter="${r.id}" aria-label="${t('play')}: ${name} · ${s}:${a}">${ic('play', 16)}</button><button class="vs-row grow" data-action="quran-reciter" data-reciter="${r.id}" aria-pressed="${on}"><span class="grow">${name}</span><span class="vs-sub">${r.provider}</span>${on ? ic('check', 16) : ''}</button></div>`; }).join('');
+    d.innerHTML = `<div class="vs-grab" aria-hidden="true"></div><div class="vs-head"><div class="grow"><h2>${t('quranReciter')}</h2><p>${t('reciterSheetNote').replace('{ref}', `${s}:${a}`)}</p></div><button class="r-btn" data-action="sheet-close" aria-label="${t('close')}">${ic('close', 18)}</button></div>${state.audioConsent ? '' : `<p class="vs-fine">${t('audioDisabled')}</p>`}${reciterWithheldNote('vs-fine')}<div class="vs-list">${rows}</div>${SURAH_RECITERS.length ? `<p class="vs-label">${t('wholeSurahOnly')}</p><p class="vs-fine">${t('wholeSurahNote').replace('{surah}', escapeHtml(chapter(s).name))}</p>` : ''}<div class="vs-list">${SURAH_RECITERS.map(r => `<button class="vs-row" data-action="surah-play" data-reciter="${r.id}" aria-label="${t('play')}: ${escapeHtml(chapter(s).name)} · ${escapeHtml(r.name[state.locale])}">${ic('play', 16)}<span class="grow">${escapeHtml(r.name[state.locale])}</span><span class="vs-sub">${escapeHtml(chapter(s).name)} · ${r.provider}</span></button>`).join('')}</div><p class="vs-fine">${t('reciterRights')}</p>`;
     sheetActions(d, openReciterSheet, ['quran-reciter', 'reciter-preview']);
     openSheet(d);
 }
@@ -876,6 +881,12 @@ function bannerSub(): string { return previewing ? reciterName(previewing) : own
 const reciterName = (id: string) => id === 'custom' ? state.athan.custom?.name ?? t('kindOwn') : id.startsWith('online-') ? online(id.slice(7))?.name[state.locale] ?? id : recording(id)?.name[state.locale] ?? id;
 /** Download in progress (online id), so its button shows progress. */
 let downloadingAthan: string | null = null;
+/** More athan recordings to download. While the library is withheld, only what is already on the device is listed, with the reason. */
+function onlineAthanSection(): string {
+    const shown = ONLINE_RECORDINGS.filter(r => ONLINE_ATHAN_OFFERED || state.athan.downloads.includes(r.id));
+    const intro = ONLINE_ATHAN_OFFERED ? `<p class="tiny muted mb16">${t('moreRecitersNote')} <a href="${ONLINE_PROVIDER.page}" target="_blank" rel="noopener noreferrer">${escapeHtml(ONLINE_PROVIDER.provider)}${ic('link', 11)}</a>${smartBridge() ? '' : `<br>${t('appOnlyDownload')}`}</p>` : `<p class="tiny muted mb16" role="note">${t('onlineAthanWithheld')}</p>`;
+    return `<p class="picker-label mt20">${t('moreReciters')}</p>${intro}<div class="stack">${shown.map(onlineCard).join('')}</div>`;
+}
 function onlineCard(r: typeof ONLINE_RECORDINGS[number]): string {
     const id = `online-${r.id}`, have = state.athan.downloads.includes(r.id), playing = previewing === id && audioState === 'playing';
     const active = r.fajrOnly ? state.athan.fajrReciter === id : state.athan.reciter === id;
@@ -926,7 +937,7 @@ function prayerView(): string {
     const reciters = [...ATHAN_RECORDINGS.map(r => r.id), ...ONLINE_RECORDINGS.filter(r => !r.fajrOnly && state.athan.downloads.includes(r.id)).map(r => `online-${r.id}`), ...(state.athan.custom ? ['custom'] : [])];
     const fajrChoices = [...reciters, ...ONLINE_RECORDINGS.filter(r => r.fajrOnly && state.athan.downloads.includes(r.id)).map(r => `online-${r.id}`)];
     const own = `<div class="own-athan"><label class="button secondary full" for="athan-file">${ic('upload', 16)} ${t(state.athan.custom ? 'replaceOwn' : 'useOwn')}</label><input type="file" id="athan-file" accept="audio/*" hidden>${state.athan.custom ? actionButton('athan-remove-own', t('removeOwn'), 'text-button danger-text') : ''}<p class="tiny muted mt12">${t('ownNote')}</p></div>`;
-    const athan = `<section class="settings-section"><label class="setting-row"><span><strong>${t('athanToggle')}</strong><p>${t('athanToggleNote')}</p></span><input type="checkbox" id="athan-enabled" ${state.athan.enabled ? 'checked' : ''} aria-label="${t('athanToggle')}"></label><h2 class="mt20">${t('athanSound')}</h2><div class="segment" role="group">${(['athan', 'chime'] as const).map(x => `<button data-action="athan-sound" data-sound="${x}" class="${state.athan.sound === x ? 'active' : ''}">${t(x === 'athan' ? 'soundAthan' : 'soundChime')}</button>`).join('')}</div>${awaySection()}</section>${beforeSection()}<section class="settings-section"><h2>${t('reciter')}</h2><p class="picker-label">${t('onDevice')}</p><div class="stack">${[...ATHAN_RECORDINGS.map(r => r.id), ...(state.athan.custom ? ['custom'] : [])].map(reciterCard).join('')}</div>${own}<p class="picker-label mt20">${t('moreReciters')}</p><p class="tiny muted mb16">${t('moreRecitersNote')} <a href="${ONLINE_PROVIDER.page}" target="_blank" rel="noopener noreferrer">${escapeHtml(ONLINE_PROVIDER.provider)}${ic('link', 11)}</a>${smartBridge() ? '' : `<br>${t('appOnlyDownload')}`}</p><div class="stack">${ONLINE_RECORDINGS.map(onlineCard).join('')}</div><label class="select-row mt20">${ic('sun', 16)}<span class="grow small">${t('fajrReciter')}</span><select id="athan-fajr" aria-label="${t('fajrReciter')}">${fajrChoices.map(id => `<option value="${id}" ${state.athan.fajrReciter === id ? 'selected' : ''}>${escapeHtml(reciterName(id))}</option>`).join('')}</select></label><div class="notice warning mt12">${ic('info', 18)}<p>${t('reciterReview')}</p></div></section>`;
+    const athan = `<section class="settings-section"><label class="setting-row"><span><strong>${t('athanToggle')}</strong><p>${t('athanToggleNote')}</p></span><input type="checkbox" id="athan-enabled" ${state.athan.enabled ? 'checked' : ''} aria-label="${t('athanToggle')}"></label><h2 class="mt20">${t('athanSound')}</h2><div class="segment" role="group">${(['athan', 'chime'] as const).map(x => `<button data-action="athan-sound" data-sound="${x}" class="${state.athan.sound === x ? 'active' : ''}">${t(x === 'athan' ? 'soundAthan' : 'soundChime')}</button>`).join('')}</div>${awaySection()}</section>${beforeSection()}<section class="settings-section"><h2>${t('reciter')}</h2><p class="picker-label">${t('onDevice')}</p><div class="stack">${[...ATHAN_RECORDINGS.map(r => r.id), ...(state.athan.custom ? ['custom'] : [])].map(reciterCard).join('')}</div>${own}${onlineAthanSection()}<label class="select-row mt20">${ic('sun', 16)}<span class="grow small">${t('fajrReciter')}</span><select id="athan-fajr" aria-label="${t('fajrReciter')}">${fajrChoices.map(id => `<option value="${id}" ${state.athan.fajrReciter === id ? 'selected' : ''}>${escapeHtml(reciterName(id))}</option>`).join('')}</select></label><div class="notice warning mt12">${ic('info', 18)}<p>${t('reciterReview')}</p></div></section>`;
     return `${head}${timesHint()}<div class="prayer-list">${list}</div>${tomorrow}${fajrAlarmSection(times)}${calculationSection()}${athan}${calendarSection()}<section class="settings-section">${widgetError ? `<div class="notice warning" role="status">${ic('info', 18)}<p>${t('widgetSaveFailed').replace('{code}', escapeHtml(widgetError))}</p></div>` : ''}${smartBridge() ? `<div class="notice">${ic('info', 18)}<p>${t('widgetTip')}</p></div>` : ''}<button class="feature-wide row" data-action="nav" data-view="reminders"><span class="gold">${ic('globe', 22)}</span><span class="grow"><h3>${t('calcSettings')}</h3><p>${escapeHtml(state.smart.method.replace(/([a-z])([A-Z])/g, '$1 $2'))}${state.smart.hanafi ? ` · ${t('hanafiAsr')}` : ''}</p></span>${chevronEnd()}</button></section>`;
 }
 /** The last notification test: what was checked and what iOS reported, shown until the next test or reload. */
@@ -2221,7 +2232,7 @@ async function handleAction(el: HTMLElement): Promise<void> {
             break;
         case 'reciter-preview': {
             if (!state.audioConsent) { toast(t('audioDisabled')); return; }
-            if (recordingActive() || followingActive() || !isQuranReciter(d.reciter)) return;
+            if (recordingActive() || followingActive() || !isOfferedReciter(d.reciter)) return;
             const { surah: ps, ayah: pa } = state.readPosition;
             queueLabel = `${ps}:${pa} · ${quranReciter(d.reciter).name[state.locale]}`;
             void playAudio(audioUrl(ps, pa, d.reciter), 1, false).catch(() => { queueLabel = ''; });
@@ -2899,7 +2910,7 @@ async function handleAction(el: HTMLElement): Promise<void> {
             if (previewing === id && audioState === 'playing') { stopAudio(); previewing = null; render(); return; }
             if (recordingActive() || followingActive()) return;
             const url = id === 'custom' ? (nativeAthan() && state.athan.custom ? await nativeAthan()!.url(state.athan.custom.ext, state.athan.custom.version) : webCustomUrl)
-                : id.startsWith('online-') ? (state.athan.downloads.includes(id.slice(7)) && nativeAthan() ? await nativeAthan()!.onlineUrl(id.slice(7)) : online(id.slice(7))?.url ?? null)
+                : id.startsWith('online-') ? (state.athan.downloads.includes(id.slice(7)) && nativeAthan() ? await nativeAthan()!.onlineUrl(id.slice(7)) : ONLINE_ATHAN_OFFERED ? online(id.slice(7))?.url ?? null : null)
                 : bundledUrl(id);
             if (!url) return;
             previewing = id;
@@ -2915,7 +2926,7 @@ async function handleAction(el: HTMLElement): Promise<void> {
             break;
         case 'athan-download': {
             const r = online(d.online ?? ''), native = nativeAthan();
-            if (!r || !native || downloadingAthan) return;
+            if (!r || !native || downloadingAthan || !ONLINE_ATHAN_OFFERED) return;
             if (!await confirmAction(`${t('downloadConfirm')}\n${r.name[state.locale]} · ${num(Math.round(r.bytes / 100000) / 10)} ${t('megabytes')}`)) return;
             downloadingAthan = r.id;
             render();
@@ -2958,7 +2969,7 @@ async function handleAction(el: HTMLElement): Promise<void> {
             render();
             break;
         case 'quran-font':
-            await commit({ ...state, quranFont: QURAN_FONT_IDS.find(x => x === d.font) ?? state.quranFont });
+            await commit({ ...state, quranFont: QURAN_FONT_IDS.find(x => x === d.font && OFFERED_QURAN_FONTS.includes(x)) ?? state.quranFont });
             applyTheme();
             render();
             break;
