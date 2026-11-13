@@ -501,6 +501,8 @@ let shown = 0, shownKey = '', target = 0, ended = false;
 let raf = 0, skyTimer: ReturnType<typeof setInterval> | null = null, listening = false;
 /** Lays the strand out again when the words above it change size: a font arriving late, a longer dhikr, larger text. */
 let watch: ResizeObserver | null = null;
+/** And twice more shortly after the stage opens, for what arrives without a resize: the screen's safe areas on first launch. */
+let settling: ReturnType<typeof setTimeout>[] = [];
 const reducedMotion = () => !!frame?.still || (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
 
 function at(L: Layout, s: number): { x: number; y: number; a: number } {
@@ -668,6 +670,8 @@ export function mountNightBeads(el: HTMLElement, next: NightFrame): void {
     watch?.disconnect();
     if (typeof ResizeObserver === 'function') { watch = new ResizeObserver(() => relayout(el)); for (const part of el.querySelectorAll('.night-head, .night-glass')) watch.observe(part); }
     void document.fonts?.ready.then(() => relayout(el));
+    for (const t of settling) clearTimeout(t);
+    settling = [400, 1500].map(ms => setTimeout(() => relayout(el), ms));
     const now = performance.now(), place = placeOf(next.count, next.strand);
     shownKey = next.key; lastTouch = now;
     if (!same) {
@@ -689,6 +693,7 @@ export function mountNightBeads(el: HTMLElement, next: NightFrame): void {
 function relayout(el: HTMLElement): void { if (stage === el && frame) { fit(); drawSky(); drawStrand(performance.now()); } }
 export function unmountNightBeads(): void {
     watch?.disconnect(); watch = null;
+    for (const t of settling) clearTimeout(t); settling = [];
     cancelAnimationFrame(raf); raf = 0; anim = null; lastFrame = 0; lastVs = 0; swing = { ...SWING_REST }; chain = makeChain(0);
     if (skyTimer) { clearInterval(skyTimer); skyTimer = null; }
     frame = null; stage = null; shownKey = ''; skyName = '';

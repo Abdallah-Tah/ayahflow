@@ -182,6 +182,9 @@ test('Quick taps: the drawing follows the count from wherever it has got to, and
     assert.match(module_, /tween\(place\.counted, Math\.abs\(step\) === 1 \? 220 :/);
     assert.match(module_, /anim = \{ from: shown, to, t0: performance\.now\(\), ms \};/, 'a new tap starts from where the strand is, not from the last count');
     assert.match(app, /strand: strandFor\(c\.steps, c\.total\)/g);
+    // Laid out again when the words above change size, when fonts arrive, and just after opening (safe areas on first launch).
+    assert.match(module_, /watch = new ResizeObserver\(\(\) => relayout\(el\)\)/); assert.match(module_, /document\.fonts\?\.ready\.then\(\(\) => relayout\(el\)\)/); assert.match(module_, /settling = \[400, 1500\]\.map/);
+    assert.match(module_, /stage\.style\.removeProperty\('--night-min'\)/, 'a rotated or resized screen is measured afresh, so the stage never keeps growing');
     assert.equal((app.match(/strand: strandFor\(c\.steps, c\.total\)/g) ?? []).length, 2);
 });
 
