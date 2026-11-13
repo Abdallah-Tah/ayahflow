@@ -124,7 +124,7 @@ export type TasbihTheme = typeof TASBIH_THEMES[number];
 /** Choices for the Night beads look. Drawing only: none of them touches a count. */
 export const NIGHT_DESIGNS = ['amber', 'crystal', 'smoky', 'rose', 'emerald', 'sapphire', 'pearl', 'turquoise', 'olive', 'ebony'] as const;
 export const NIGHT_SHAPES = ['round', 'olive', 'barrel', 'disc', 'faceted', 'ridged'] as const;
-export const NIGHT_SKIES = ['auto', 'fajr', 'day', 'sunset', 'night'] as const;
+export const NIGHT_SKIES = ['auto', 'fajr', 'day', 'asr', 'sunset', 'night'] as const;
 export type NightDesign = typeof NIGHT_DESIGNS[number];
 export type NightShape = typeof NIGHT_SHAPES[number];
 export type NightSky = typeof NIGHT_SKIES[number];

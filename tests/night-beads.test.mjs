@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { initialState, validateState, STATE_VERSION, TASBIH_THEMES, NIGHT_DESIGNS, NIGHT_SHAPES, NIGHT_SKIES, defaultNightBeads } from '../www/js/engine.js';
 import { COUNTERS } from '../www/js/adhkar.js';
-import { phoneticFor, cycleFor, markersFor, nearest, autoSkyAt, stepChoice, swingStep, SWING_REST, makeChain, chainStep } from '../www/js/night-beads.js';
+import { phoneticFor, cycleFor, markersFor, autoSkyAt, stepChoice, swingStep, SWING_REST, makeChain, chainStep, strandFor, placeOf, crossing, loopLine, beadRadius } from '../www/js/night-beads.js';
+import { counter, TASBIH_VARIANTS } from '../www/js/adhkar.js';
 
 const read = p => readFileSync(new URL(p, import.meta.url), 'utf8');
 const app = read('../src/app.ts'), module_ = read('../src/night-beads.ts'), css = read('../public/style.css');
@@ -28,7 +29,7 @@ test('v26 saves move to v27 keeping their look, counts and settings; Night beads
 });
 
 test('Every choice is accepted, and anything else in a save is rejected', () => {
-    assert.equal(NIGHT_DESIGNS.length, 10); assert.equal(NIGHT_SHAPES.length, 6); assert.deepEqual([...NIGHT_SKIES], ['auto', 'fajr', 'day', 'sunset', 'night']);
+    assert.equal(NIGHT_DESIGNS.length, 10); assert.equal(NIGHT_SHAPES.length, 6); assert.deepEqual([...NIGHT_SKIES], ['auto', 'fajr', 'day', 'asr', 'sunset', 'night']);
     for (const design of NIGHT_DESIGNS) assert.equal(validateState(withNight({ design })).worship.prefs.nightBeads.design, design);
     for (const shape of NIGHT_SHAPES) assert.equal(validateState(withNight({ shape })).worship.prefs.nightBeads.shape, shape);
     for (const sky of NIGHT_SKIES) assert.equal(validateState(withNight({ sky })).worship.prefs.nightBeads.sky, sky);
@@ -48,25 +49,77 @@ test('The phonetic line is only for the two istighfar phrases, matched to the ex
     assert.match(read('../docs/ARABIC-AUDIT.md'), /Astaghfirullah wa atubu ilayh/);
 });
 
-test('Strand rules: the minaret at the end of a round, dividers after each 33, short targets never show two minarets', () => {
+test('Strand rules: dividers after each 33, short targets repeat to at least 15 beads', () => {
     assert.equal(cycleFor(100), 100); assert.equal(cycleFor(33), 33); assert.equal(cycleFor(15), 15);
     assert.equal(cycleFor(3), 15); assert.equal(cycleFor(7), 21); assert.equal(cycleFor(1), 15);
     assert.deepEqual(markersFor(100), [33, 66]); assert.deepEqual(markersFor(99), [33, 66]); assert.deepEqual(markersFor(33), []); assert.deepEqual(markersFor(30), []); assert.deepEqual(markersFor(66), [33]);
-    assert.equal(nearest(100, 0, 100), 0); assert.equal(nearest(0, 0, 100), 0); assert.equal(nearest(97, 0, 100), -3); assert.equal(nearest(103, 0, 100), 3); assert.equal(nearest(33, 33, 100), 0); assert.equal(nearest(232, 33, 100), -1);
     for (const total of [1, 3, 7, 10, 14, 15, 30, 33, 70, 100, 1000]) assert.ok(cycleFor(total) >= 15 && cycleFor(total) % total === 0, String(total));
 });
 
-test('Auto sky follows the prayer times, and the phone clock when no place is saved', () => {
-    const at = (h, m = 0) => new Date(2026, 10, 6, h, m).getTime();
-    const times = { fajr: at(5, 10), sunrise: at(6, 30), dhuhr: at(12), asr: at(15), maghrib: at(17, 40), isha: at(19) };
-    assert.equal(autoSkyAt(at(5), times), 'night'); assert.equal(autoSkyAt(at(5, 10), times), 'fajr'); assert.equal(autoSkyAt(at(6, 29), times), 'fajr');
-    assert.equal(autoSkyAt(at(6, 30), times), 'day'); assert.equal(autoSkyAt(at(16, 54), times), 'day'); assert.equal(autoSkyAt(at(16, 55), times), 'sunset');
-    assert.equal(autoSkyAt(at(17, 59), times), 'sunset'); assert.equal(autoSkyAt(at(18), times), 'night'); assert.equal(autoSkyAt(at(23), times), 'night');
-    assert.equal(autoSkyAt(at(5), null), 'fajr'); assert.equal(autoSkyAt(at(12), null), 'day'); assert.equal(autoSkyAt(at(18), null), 'sunset'); assert.equal(autoSkyAt(at(21), null), 'night');
-    assert.equal(autoSkyAt(at(12), { ...times, fajr: NaN }), 'day'); // no usable times (high latitudes): the clock
+test('Each tasbih variant has its own strand: 99 beads and a closing tahlil, 100 beads, and 30 beads, never forced into 99', () => {
+    const of = id => { const c = counter(id); return strandFor(c.steps, c.total); };
+    assert.deepEqual(TASBIH_VARIANTS, ['tasbih-prayer', 'tasbih-prayer-34', 'tasbih-prayer-10']);
+    assert.deepEqual(of('tasbih-prayer'), { beads: 99, marks: [33, 66], ending: true }, 'the tahlil is said after the strand, not on a 100th bead');
+    assert.deepEqual(of('tasbih-prayer-34'), { beads: 100, marks: [33, 66], ending: false });
+    assert.deepEqual(of('tasbih-prayer-10'), { beads: 30, marks: [10, 20], ending: false });
+    // Single-phrase counters: the target itself, or a 99 / 100 strand that starts again for long targets.
+    assert.deepEqual(strandFor([{ count: 100 }], 100), { beads: 100, marks: [33, 66], ending: false });
+    assert.deepEqual(strandFor([{ count: 33 }], 33), { beads: 33, marks: [], ending: false });
+    assert.deepEqual(strandFor([{ count: 1000 }], 1000), { beads: 100, marks: [33, 66], ending: false });
+    assert.deepEqual(strandFor([{ count: 297 }], 297), { beads: 99, marks: [33, 66], ending: false });
+    assert.deepEqual(strandFor([{ count: 3 }], 3), { beads: 15, marks: [], ending: false });
 });
 
-test('The tassel swings looser than the minaret, against the slide, and settles back to rest', () => {
+test('A count puts each bead on one side or the other: 32 → 33 → 34, 65 → 66 → 67, 99 and the closing tahlil', () => {
+    const st = strandFor(counter('tasbih-prayer').steps, 100);
+    for (const n of [0, 1, 32, 33, 34, 65, 66, 67, 98, 99]) assert.deepEqual(placeOf(n, st), { counted: n, ended: false }, String(n));
+    assert.deepEqual(placeOf(100, st), { counted: 99, ended: true }, 'the tahlil moves no bead; it finishes the round');
+    const ten = strandFor(counter('tasbih-prayer-10').steps, 30);
+    assert.deepEqual(placeOf(30, ten), { counted: 30, ended: false }); assert.deepEqual(placeOf(10, ten), { counted: 10, ended: false });
+    // A counter that goes round again starts the strand again, one bead at a time.
+    const hundred = strandFor([{ count: 100 }], 100);
+    assert.deepEqual(placeOf(100, hundred), { counted: 100, ended: false }); assert.deepEqual(placeOf(101, hundred), { counted: 1, ended: false }); assert.deepEqual(placeOf(250, hundred), { counted: 50, ended: false });
+    // Exactly one bead crosses per count, and every other bead stays where it was.
+    for (const n of [32, 33, 65, 66, 98]) for (let k = 1; k <= 99; k++) {
+        const before = crossing(k, n), after = crossing(k, n + 1);
+        if (k === n + 1) assert.deepEqual([before, after], [1, 0], `bead ${k} crosses on tap ${n + 1}`); else assert.equal(before, after, `bead ${k} stays on tap ${n + 1}`);
+    }
+    assert.equal(crossing(5, 4.5), .5); assert.ok(crossing(5, 4.25) > crossing(5, 4.75), 'it crosses smoothly');
+});
+
+test('The loop: a closed line inside its box, pinched at the bottom where the head bead hangs; the beads fit it', () => {
+    const pts = loopLine(370, 400);
+    assert.equal(pts.length, 480);
+    assert.ok(pts.every(p => p.x >= -1e-9 && p.x <= 370 + 1e-9 && p.y >= -1e-9 && p.y <= 400 + 1e-9));
+    assert.ok(pts[0].y > 399 && Math.abs(pts[0].x - 185) < 20, 'it starts at the lowest point, near the middle');
+    assert.ok(pts[60].x < pts[0].x && pts[420].x > pts[0].x, 'left side first, then round to the right');
+    assert.notEqual(pts[120].x, 370 - pts[360].x, 'not perfectly symmetric: hand-strung');
+    let len = 0; for (let i = 1; i <= pts.length; i++) len += Math.hypot(pts[i % pts.length].x - pts[i - 1].x, pts[i % pts.length].y - pts[i - 1].y);
+    const r = beadRadius(len, 99, 2);
+    assert.ok(r > 5 && r < 8, `a phone-sized loop holds 99 beads of ${r.toFixed(2)} px`);
+    assert.ok(beadRadius(len, 30, 2) > 13, 'thirty beads would be large, so the drawing caps them and shrinks the loop');
+});
+
+test('Auto sky follows the five prayer times for the saved place, across midnight, and the phone clock without them', () => {
+    const at = (h, m = 0, d = 6) => new Date(2026, 10, d, h, m).getTime();
+    const times = { fajr: at(5, 10), sunrise: at(6, 30), dhuhr: at(11, 50), asr: at(14, 40), maghrib: at(17, 10), isha: at(18, 35) };
+    assert.equal(autoSkyAt(at(0, 30), times), 'night', 'after midnight it is still Isha');
+    assert.equal(autoSkyAt(at(5, 9), times), 'night'); assert.equal(autoSkyAt(at(5, 10), times), 'fajr'); assert.equal(autoSkyAt(at(6, 29), times), 'fajr');
+    assert.equal(autoSkyAt(at(6, 30), times), 'day'); assert.equal(autoSkyAt(at(14, 39), times), 'day'); assert.equal(autoSkyAt(at(14, 40), times), 'asr');
+    assert.equal(autoSkyAt(at(17, 9), times), 'asr'); assert.equal(autoSkyAt(at(17, 10), times), 'sunset'); assert.equal(autoSkyAt(at(18, 34), times), 'sunset');
+    assert.equal(autoSkyAt(at(18, 35), times), 'night'); assert.equal(autoSkyAt(at(23, 59), times), 'night');
+    // The times decide, not the hour: a summer day far north keeps Asr light at 19:00.
+    const summer = { fajr: at(3, 0), sunrise: at(4, 40), dhuhr: at(13, 20), asr: at(17, 45), maghrib: at(21, 55), isha: at(23, 30) };
+    assert.equal(autoSkyAt(at(19), summer), 'asr'); assert.equal(autoSkyAt(at(22), summer), 'sunset'); assert.equal(autoSkyAt(at(4), summer), 'fajr');
+    // No usable times: the phone's clock, as the note in the app says.
+    assert.equal(autoSkyAt(at(3, 59), null), 'night'); assert.equal(autoSkyAt(at(4), null), 'fajr'); assert.equal(autoSkyAt(at(6), null), 'day');
+    assert.equal(autoSkyAt(at(15), null), 'asr'); assert.equal(autoSkyAt(at(18), null), 'sunset'); assert.equal(autoSkyAt(at(19, 30), null), 'night');
+    assert.equal(autoSkyAt(at(12), { ...times, isha: NaN }), 'day', 'Isha that cannot be computed so far north: the clock');
+    assert.match(read('../src/i18n.ts'), /nightAutoNote: \['Auto follows the prayer times[^']*Fajr 4:00, Dhuhr 6:00, Asr 15:00, Maghrib 18:00, Isha 19:30/);
+    assert.match(app, /skyNow: \(\) => fixed \?\? autoSkyAt\(Date\.now\(\), timesFor\(state, new Date\(\)\)\)/, 'the place and date are read again every time the sky is checked');
+});
+
+test('The tassel swings looser than the head bead, against the jolt, and settles in under a second', () => {
     const run = (s, seconds, dt = 1 / 60) => { for (let i = 0; i < seconds / dt; i++) s = swingStep(s, dt); return s; };
     assert.deepEqual(swingStep({ ...SWING_REST }, 1 / 60), { ...SWING_REST }, 'nothing moves it, nothing moves');
     const kicked = swingStep({ ...SWING_REST }, 1 / 60, 500);
@@ -75,6 +128,8 @@ test('The tassel swings looser than the minaret, against the slide, and settles 
     let peakT = 0, peakM = 0, s = kicked;
     for (let i = 0; i < 90; i++) { s = swingStep(s, 1 / 60); peakT = Math.max(peakT, Math.abs(s.t)); peakM = Math.max(peakM, Math.abs(s.m)); }
     assert.ok(peakT > peakM && peakT > .2 && peakT <= .62, `tassel ${peakT}, minaret ${peakM}`);
+    const soon = run(kicked, 1.2);
+    assert.ok(Math.abs(soon.t) < .06 && Math.abs(soon.m) < .03, `settled within about a second (${soon.t})`);
     const later = run(kicked, 12);
     assert.ok(Math.abs(later.t) < .01 && Math.abs(later.m) < .01, 'it comes to rest');
     // Slow or uneven frames must not make it fly off, and a huge jump is capped.
@@ -100,12 +155,34 @@ test('A pull on one bead ripples outward along the strand, stays small, and sett
     assert.ok(rough.a.every(Number.isFinite) && rough.n.every(Number.isFinite), 'slow frames stay stable');
 });
 
-test('The tassel rests under Reduce Motion and stops moving when left alone', () => {
-    assert.match(module_, /const runLoop = \(\) => \{ if \(!raf && !reducedMotion\(\)\)/);
+test('Reduce Motion: no sliding, sway, ripple, glow pulses or sky fade; the strand is drawn at the count at once', () => {
+    assert.match(module_, /const runLoop = \(\) => \{ if \(!raf && !reducedMotion\(\) && !document\.hidden\)/);
     assert.match(module_, /if \(reducedMotion\(\)\) \{ shown = to; anim = null; swing = \{ \.\.\.SWING_REST \};/);
     assert.match(module_, /const REST_AFTER_MS = 45000;/);
     assert.match(module_, /anim \|\| now - lastTouch < REST_AFTER_MS/);
     assert.match(module_, /still \? 0 : slot\.a \+ drift/);
+    assert.match(module_, /if \(skyName && skyName !== name && !reducedMotion\(\)/);
+    assert.match(module_, /function jolt\(by: number\): void \{ if \(!reducedMotion\(\)\)/);
+});
+
+test('Nothing is drawn in the background, and the sky never restarts the session', () => {
+    assert.match(module_, /if \(!frame \|\| document\.hidden\) \{ lastFrame = 0; return; \}/);
+    assert.match(module_, /if \(document\.hidden\) \{ cancelAnimationFrame\(raf\); raf = 0;/);
+    assert.match(module_, /if \(!frame \|\| !skyCanvas \|\| document\.hidden\) return;/);
+    // The sky is redrawn on its own canvas; the strand's position, key and count are not touched by it.
+    const sky = module_.slice(module_.indexOf('function drawSky'), module_.indexOf('/* Motion.'));
+    assert.doesNotMatch(sky, /\b(shown|target|shownKey|ended|anim)\s*=[^=]/);
+    // Every prayer has its picture, from the app's own artwork, and no picture carries words or numbers drawn on it.
+    for (const name of ['fajr_dawn', 'dhuhr_daylight', 'asr_afternoon', 'maghrib_sunset', 'isha_night']) { assert.match(module_, new RegExp(`art: '${name}'`)); assert.ok(readFileSync(new URL(`../public/art/${name}.webp`, import.meta.url)).length > 1000); }
+    assert.doesNotMatch(module_, /fillText|strokeText/);
+});
+
+test('Quick taps: the drawing follows the count from wherever it has got to, and never decides it', () => {
+    assert.match(module_, /const now = performance\.now\(\), place = placeOf\(next\.count, next\.strand\);/);
+    assert.match(module_, /tween\(place\.counted, Math\.abs\(step\) === 1 \? 220 :/);
+    assert.match(module_, /anim = \{ from: shown, to, t0: performance\.now\(\), ms \};/, 'a new tap starts from where the strand is, not from the last count');
+    assert.match(app, /strand: strandFor\(c\.steps, c\.total\)/g);
+    assert.equal((app.match(/strand: strandFor\(c\.steps, c\.total\)/g) ?? []).length, 2);
 });
 
 test('The stage says why the beads are still; only a tap turns the movement back on', () => {
@@ -126,14 +203,13 @@ test('It draws but never counts, sends nothing, and stays still under Reduce Mot
     // The stage's button uses the same actions as the other looks, so every count still goes through the same path.
     assert.match(app, /nightStage\(\{ action: 'count-tap'/); assert.match(app, /nightStage\(\{ action: 'tasbih-tap', disabled: done \|\| tasbihPaused/);
     assert.match(app, /<button class="night-tap" data-action="\$\{o\.action\}"/);
-    // The peek at the minaret changes no state.
-    assert.doesNotMatch(app.match(/case 'night-show':[\s\S]*?break;/)[0], /commit|pendingCounts/);
+    assert.doesNotMatch(app, /night-show|peekMinaret/, 'the head bead is always in view, so there is nothing to peek at');
     assert.match(css, /\.night-view \.bottom-nav\{display:none\}/);
 });
 
 test('The Night beads choices are named in all three languages, and the look can be chosen from both counters', () => {
     const i18n = read('../src/i18n.ts');
-    for (const key of [...NIGHT_DESIGNS.map(v => `nightDesign_${v}`), ...NIGHT_SHAPES.map(v => `nightShape_${v}`), ...NIGHT_SKIES.map(v => `nightSky_${v}`), 'tasbihLook_night', 'nightPhonetic', 'nightMore', 'nightShowMinaret', 'nightPrev', 'nightNext', 'nightAutoNote'])
+    for (const key of [...NIGHT_DESIGNS.map(v => `nightDesign_${v}`), ...NIGHT_SHAPES.map(v => `nightShape_${v}`), ...NIGHT_SKIES.map(v => `nightSky_${v}`), 'tasbihLook_night', 'nightPhonetic', 'nightMore', 'nightPrev', 'nightNext', 'nightAutoNote'])
         assert.match(i18n, new RegExp(`\\b${key}: \\['[^']+', '[^']+', '[^']+'\\]`), key);
     assert.equal((app.match(/\$\{tasbihLookSection\(\)\}/g) ?? []).length, 4);
     // On the other looks both counters offer it above the circle, where it shows without scrolling; only a tap changes the look.
