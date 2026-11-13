@@ -3,6 +3,59 @@
 Status as of 2026-10-25, branch `feature/mushaf-design-locate`. Each tick names its evidence. Browser and unit tests do
 not stand in for native, simulator or device results, and nothing here is a store, privacy or accuracy certification.
 
+## Round 2026-11-13: finishing the candidate (`feature/mushaf-reader-accuracy`)
+
+Candidate code commit: `98bc14d`. Platforms: iPhone 17 Pro simulator, iOS 26.2, Xcode 27.0 (Debug builds for the checks,
+Release for the archive); Android builds on this Mac with JDK 21. Nothing was pushed, merged, uploaded or installed on a
+phone. Evidence: `evidence/release-2026-11-13/`. "Blocks beta" means the proposed TestFlight / Play internal-testing beta.
+
+| Check | Result | Build / platform | Evidence | Blocks beta? | Next action |
+| --- | --- | --- | --- | --- | --- |
+| `npm run typecheck`, `npm test`, `npm run build` | PASS | `98bc14d` | 385/385; web build written | No | None |
+| Back: Home → Tasbih → Back = Home | PASS | `cdabaf7`, iOS simulator (native app) | scripted taps in the app's web view on fixture data; Prayers had been left on Times & athan | No | None |
+| Back: Adhkar → Tasbih → Back = Adhkar | PASS | same | same run | No | None |
+| Back: Prayers/Today → Tasbih → Back = Prayers/Today, after opening Qibla first | PASS | same | same run | No | None |
+| Back: cold-start deep link `ayahflow://tasbih/fajr`, then Back | PASS | same | lands on Home: `back-cold-deeplink-then-back.jpg` (the iOS "Open in AyahFlow?" prompt was accepted by a real tap) | No | None |
+| Back: four round trips, and two levels deep | PASS | same | ends on Adhkar, no Back button on a tab screen, no loop | No | None |
+| Back: system Back (history) stays in step with the in-app Back | PASS (iOS web view history) / NOT TESTED (Android hardware Back) | same | `history.back()` from Tasbih returns to the origin; the next in-app Back is still right | No | Android: needs a device |
+| Back: closing a modal stays on the screen | PASS | same | reset confirmation: Cancel and the cancel event both close it, stay on Tasbih, count kept | No | None |
+| Tasbih completion: check, "Completed", total, final dhikr, Done; 99 of the tahlil variant is not complete | PASS | `98bc14d`, iOS simulator | `tasbih-99-vs-100-completed.jpg`; unit tests for every variant | No | Owner: look at it on the phone |
+| Tasbih reset of a completed session asks first | PASS | `cdabaf7`, iOS simulator | modal run above; unit test | No | None |
+| Tasbih materials (amber, crystal, ebony) | PASS (visual, simulator) | `98bc14d` | `tasbih-materials-before-above-after-below.jpg` | No | Owner: approve the look |
+| Interface text follows the system text size | PASS | `c816b2c`+, iOS simulator | body size read in the web view: 17 px default, 23 px largest standard, 53 px largest accessibility; `text-size-largest-home-prayers-settings-en-ar.jpg`, `text-size-ax-tasbih-dialog-hifz.jpg` | No | Physical iPhone check |
+| Text size changes while the app is open | PASS | same | four settings in a row without relaunch: `text-size-live-change-tasbih.jpg` | No | None |
+| Large text: Home, Settings, Hifz, Prayers, dialog, tab bar, Tasbih; Arabic RTL | PASS (simulator) | same | same images; headings wrap, prayer chips go to rows of three | No | None |
+| Large text: Quran reader keeps its own sizing; Easy layout has seven sizes to 1.8× | PASS (unit) / NOT TESTED (visual at large sizes) | `98bc14d` | `tests/text-size.test.mjs`; the page layout's settings point to Easy | No | Look at the reader at an accessibility size |
+| Large text on Android | NOT TESTED | — | Android's web view applies the system font scale itself; never run | No for iOS; yes for a Play beta | Needs a device or emulator |
+| Keyboard focus, Reduced Motion, contrast unchanged | PASS (unit, browser) | `98bc14d` | focus ring on keyboard use only (browser check, round of 831093d); no colour changed | No | None |
+| VoiceOver | NOT TESTED | — | not available on the simulator here | Yes for a public release; owner's call for a closed beta | Owner: a VoiceOver pass on the iPhone |
+| TalkBack | NOT TESTED | — | no Android device or emulator | Yes for a Play beta | Needs a device |
+| Android debug and release builds | PASS (compile) | `98bc14d` | `assembleDebug` 37.4 MB; `assembleRelease` 35.7 MB **unsigned** | — | — |
+| Android release signing | BLOCKED | — | configuration reads local secrets (`docs/RELEASE-SIGNING.md`); no upload key exists | Yes for Play | Owner: create the upload key |
+| Android release optimisation (R8) | NOT DONE, by decision | — | small expected gain, real risk; needs a device run (`docs/RELEASE-SIGNING.md`) | No | Evaluate with a device |
+| Android runtime: launch, Hifz resume, navigation, widget links, reminders, audio, permission denial, saved data | BLOCKED | — | `adb devices` empty; both AVD images lack `system.img` | Yes for Play | Owner: approve the system-image download, or connect a phone |
+| Android widgets | present, NOT RUN | `98bc14d` | five providers in the merged manifest; not rebuilt | Yes for Play | Device run |
+| iOS Release compilation and archive | PASS | `98bc14d`, Release, generic iOS device | `ARCHIVE SUCCEEDED`; `codesign --verify --deep --strict` OK; app 34 MB; dSYMs for app, widget, Capacitor |  No | None |
+| iOS archive contents: widget extension, resources | PASS | same | `AyahFlowWidget.appex` (WidgetKit, font, `AyahMoments.json`, asset catalog, App Intents metadata); two OFL fonts and licence; no me_quran; no voice model; no URL to EveryAyah or MP3Quran | No | None |
+| iOS entitlements | PASS | same | app and widget: shared keychain group only; no push, no critical alerts | No | None |
+| iOS privacy manifests | PASS, **defect fixed** | same | the widget read UserDefaults without a manifest; it now ships one (CA92.1). App: UserDefaults CA92.1, file timestamps C617.1, no tracking, nothing collected | No | None |
+| iOS permission strings | PASS (present) | same | AlarmKit, location when-in-use and always, microphone, motion; background mode `location` | No | App Review will ask why location runs in the background: the place-reminder explanation is in the string |
+| iOS signing validation for distribution | BLOCKED | — | the archive is signed "Apple Development" (`get-task-allow` true); the keychain has no distribution identity | Yes for TestFlight | Owner: distribute from Xcode Organizer, or add an Apple Distribution certificate |
+| iOS export validation / upload | NOT RUN | — | depends on the row above; nothing uploaded | Yes for TestFlight | After signing |
+| iOS installation of this candidate | NOT RUN (simulator only) | — | the phone has `831093d` from the earlier round | No | Owner approval, then backup-first in-place install |
+| Rights: fonts, recitation, athan, text | DOCUMENTED; unclear items WITHHELD | `8a81776` | `docs/RIGHTS-INVENTORY.md`; provider pages read 2026-11-13; fallbacks: `rights-fallback-reciter-and-fonts.jpg` | No | Owner: decide whether to ask the four rights holders |
+| Old backups with a withheld font or reciter | PASS (unit) | `8a81776` | load unchanged; shown / played with the default | No | None |
+| Bundled athan recordings listened to by a person | NOT DONE | — | `content/athan/sources.json`: awaiting listening check | Owner's call | Owner: listen to the five |
+| Tajweed drafts and adhkar review | PENDING, labelled | `98bc14d` | labels unchanged; `docs/REVIEW-PACKET.md` ready for a reviewer | Not for a labelled beta | Commission the review |
+| Voice following | NOT IN THE BUILD | `98bc14d` | NPL-1.2 model absent from repository and archive | No | Legal review before shipping it |
+| Monetisation | NONE | `98bc14d` | no ads, purchases or subscriptions in the code | — | — |
+
+Commits of this round: `cdabaf7` Back, `537c4ea` tasbih completion, `c816b2c` text size, `c18cfaf` Android signing
+configuration, `8a81776` rights, `4d7e2f9` widget privacy manifest, `1b54515` documents, `98bc14d` materials.
+
+Remaining real-device checks: the cold start and Back on the iPhone; text size on the iPhone; VoiceOver; microphone
+lifecycle, sharing, reminders and the widget after this build; everything Android.
+
 ## Round 2026-11-09: the approved illustrated backgrounds
 
 Asset report, screenshots and the contrast measurement: `evidence/art-backgrounds-2026-11-09/` (README there).
