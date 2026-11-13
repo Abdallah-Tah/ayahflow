@@ -5,7 +5,7 @@ note anything odd. Nothing here has been checked on a real phone yet for this ca
 
 ## Before installing (done by the assistant, only after the owner approves)
 
-1. Candidate: commit `9a259bd`, development-signed Debug build (team KFHK4QSUC6). The phone currently has `831093d`.
+1. Candidate: commit `9a259bd`, development-signed Debug build (team KFHK4QSUC6). Installed on the phone 2026-11-13 over `831093d` (steps 2 to 4 done; the launch was refused because the phone was locked).
 2. Backup first: copy `Library/Preferences`, `Library/Cookies` and `Library/WebKit` from the app's container to
    `~/AyahFlow-iPhone-backups/iphone-backup-<date>-<time>`; read the saved-state file a second time and require it to be
    byte-identical and a valid plist. Stop if not.

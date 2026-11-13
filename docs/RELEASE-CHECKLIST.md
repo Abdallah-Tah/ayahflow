@@ -10,7 +10,7 @@ not been signed for distribution on either platform, has never run on Android, a
 | Candidate code commit | `9a259bd` on `feature/mushaf-reader-accuracy` (version 1.0, build 1 on both platforms) |
 | Documentation commit | the commit that adds this summary (documents and evidence only; no shipped code after `9a259bd`) |
 | Tests | `npm run typecheck` clean; `npm test` 386/386; `npm run build` succeeds — all at `9a259bd` |
-| On the owner's iPhone | `831093d` (installed 2026-11-13, earlier round). The candidate is **not** installed |
+| On the owner's iPhone | `9a259bd`, development-signed Debug build, installed in place 2026-11-13 on the owner's approval (backup `iphone-backup-20261113-172238` verified first; saved-state file byte-identical after install, schema v30). Not yet opened or tested on the phone: it was locked. Before that: `831093d` |
 | Pushed / merged / uploaded | Nothing |
 
 ### Build artifacts from `9a259bd` (what each one is, and is not)
@@ -125,7 +125,7 @@ phone. Evidence: `evidence/release-2026-11-13/`. "Blocks beta" means the propose
 | iOS permission strings | PASS (present) | same | AlarmKit, location when-in-use and always, microphone, motion; background mode `location` | No | App Review will ask why location runs in the background: the place-reminder explanation is in the string |
 | iOS signing validation for distribution | BLOCKED | — | the archive is signed "Apple Development" (`get-task-allow` true); the keychain has no distribution identity | Yes for TestFlight | Owner: distribute from Xcode Organizer, or add an Apple Distribution certificate |
 | iOS export validation / upload | NOT RUN | — | depends on the row above; nothing uploaded | Yes for TestFlight | After signing |
-| iOS installation of this candidate | NOT RUN (simulator only) | — | the phone has `831093d` from the earlier round | No | Owner approval, then backup-first in-place install |
+| iOS installation of this candidate | INSTALLED, NOT TESTED | `9a259bd` | 2026-11-13: `devicectl device install app` over `831093d` reported "App installed"; saved state unchanged; launch refused because the phone was locked | No | Owner: run `IPHONE-TEST-SHEET.md` |
 | Rights: fonts, recitation, athan, text | DOCUMENTED; unclear items WITHHELD | `8a81776` | `docs/RIGHTS-INVENTORY.md`; provider pages read 2026-11-13; fallbacks: `rights-fallback-reciter-and-fonts.jpg` | No | Owner: decide whether to ask the four rights holders |
 | Old backups with a withheld font or reciter | PASS (unit) | `8a81776` | load unchanged; shown / played with the default | No | None |
 | Bundled athan recordings listened to by a person | NOT DONE | — | `content/athan/sources.json`: awaiting listening check | Owner's call | Owner: listen to the five |
