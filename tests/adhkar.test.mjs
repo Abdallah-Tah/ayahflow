@@ -496,3 +496,13 @@ test('Timed morning and evening titles say which prayer they follow, only when p
     assert.match(i18n, /timed_evening: \['Evening adhkar · after ‘Asr', '[^']+', 'أذكار المساء · بعد العصر'\]/);
     assert.match(i18n, /timed_morning: \['Morning adhkar · after Fajr'/);
 });
+
+test('A source without an in-book reference is named but not linked, and never shown as "Book 0, Hadith 0"', async () => {
+    const { COUNTERS } = await import('../www/js/adhkar.js');
+    const app = readFileSync(new URL('../src/app.ts', import.meta.url), 'utf8');
+    assert.match(app, /const paged = \(x: HadithSource\) => !x\.inBook \|\| \(x\.inBook\.book > 0 && x\.inBook\.hadith > 0\);/);
+    assert.match(app, /const link = \(x: HadithSource\) => !paged\(x\) \? `<span dir="ltr">\$\{escapeHtml\(x\.collection\)\} \$\{escapeHtml\(x\.number\)\}<\/span>` : /);
+    // The only such source today: the second chain cited beside the 33 · 33 · 34 tasbih.
+    const unpaged = COUNTERS.flatMap(c => [c.source, ...(c.also ?? []), ...c.steps.map(s => s.source)]).filter(s => s.inBook && !(s.inBook.book > 0 && s.inBook.hadith > 0)).map(s => s.ref);
+    assert.deepEqual([...new Set(unpaged)], ['muslim:1350']);
+});

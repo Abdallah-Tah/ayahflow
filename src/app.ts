@@ -664,7 +664,10 @@ function sourceLine(src: HadithSource, also: HadithSource[] = [], note?: string)
     const grade = src.grades.find(g => g.by === 'Al-Albani') ?? src.grades[0];
     // The dataset numbers Sahih Muslim differently from the common (Abd al-Baqi) numbering, so Muslim is cited by its
     // in-book reference, the one sunnah.com shows and links.
-    const link = (x: HadithSource) => `<a href="${sourceUrl(x)}" target="_blank" rel="noopener noreferrer">${escapeHtml(x.collection)} ${x.ref.startsWith('muslim:') && x.inBook ? `· ${t('book')} ${num(x.inBook.book)}, ${t('hadith')} ${num(x.inBook.hadith)}` : escapeHtml(x.number)}${ic('link', 11)}</a>`;
+    // A source the dataset gives no in-book reference for (book 0, hadith 0) has no page to open: it is named, not linked,
+    // and never shown as "Book 0, Hadith 0".
+    const paged = (x: HadithSource) => !x.inBook || (x.inBook.book > 0 && x.inBook.hadith > 0);
+    const link = (x: HadithSource) => !paged(x) ? `<span dir="ltr">${escapeHtml(x.collection)} ${escapeHtml(x.number)}</span>` : `<a href="${sourceUrl(x)}" target="_blank" rel="noopener noreferrer">${escapeHtml(x.collection)} ${x.ref.startsWith('muslim:') && x.inBook ? `· ${t('book')} ${num(x.inBook.book)}, ${t('hadith')} ${num(x.inBook.hadith)}` : escapeHtml(x.number)}${ic('link', 11)}</a>`;
     return `<p class="source-line">${ic('book', 13)}<span>${link(src)}${grade ? ` · ${escapeHtml(grade.by)}: ${escapeHtml(grade.grade)}` : ''}${also.length ? ` · ${t('alsoIn')} ${also.map(link).join(', ')}` : ''}${note ? `<br>${t(note)}` : ''}</span></p>`;
 }
 function entryCard(e: AdhkarEntry, m: Moment): string {
