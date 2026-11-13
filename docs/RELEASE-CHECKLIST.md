@@ -1,11 +1,94 @@
 # Release gates — do not mark complete without evidence
 
-Status as of 2026-10-25, branch `feature/mushaf-design-locate`. Each tick names its evidence. Browser and unit tests do
-not stand in for native, simulator or device results, and nothing here is a store, privacy or accuracy certification.
+## CURRENT STATUS (2026-11-13) — read this first; everything below it is history
 
-## Round 2026-11-13: finishing the candidate (`feature/mushaf-reader-accuracy`)
+**Not ready for the stores.** The candidate compiles, archives and passes its tests and a simulator smoke test. It has
+not been signed for distribution on either platform, has never run on Android, and has had no assistive-technology check.
 
-Candidate code commit: `98bc14d`. Platforms: iPhone 17 Pro simulator, iOS 26.2, Xcode 27.0 (Debug builds for the checks,
+| | |
+| --- | --- |
+| Candidate code commit | `9a259bd` on `feature/mushaf-reader-accuracy` (version 1.0, build 1 on both platforms) |
+| Documentation commit | the commit that adds this summary (documents and evidence only; no shipped code after `9a259bd`) |
+| Tests | `npm run typecheck` clean; `npm test` 386/386; `npm run build` succeeds — all at `9a259bd` |
+| On the owner's iPhone | `831093d` (installed 2026-11-13, earlier round). The candidate is **not** installed |
+| Pushed / merged / uploaded | Nothing |
+
+### Build artifacts from `9a259bd` (what each one is, and is not)
+
+| Artifact | Kind | Proves | Does not prove |
+| --- | --- | --- | --- |
+| iOS simulator app (Debug) | development build, simulator only | the smoke test below | anything about a device or the stores |
+| iOS `AyahFlow.xcarchive` (Release, 34 MB app, executable SHA-256 `43e180230f0207fd…`) | **development-signed archive** ("Apple Development", `get-task-allow` on) | Release compilation, packaging, widget, resources, entitlements, privacy manifests, permission strings; `codesign --verify --deep --strict` | distribution signing, export validation, App Store acceptance. **Not a distribution-validated artifact** |
+| Android `app-debug.apk` (37,396,184 bytes, SHA-256 `ac592dd156e07335…`) | debug-signed APK, installable for testing | it builds | that it runs: never installed anywhere |
+| Android `app-release-unsigned.apk` (35,684,178 bytes, SHA-256 `bdf34a7169c3bc4a…`) | **unsigned** release APK | the release variant builds, with the candidate's assets | **cannot be installed or uploaded**; no signed release APK or `.aab` exists |
+
+There is no IPA, no signed Android release, and no artifact validated by App Store Connect or Google Play.
+
+### Verified on this candidate
+
+| Area | Result | Platform | Evidence |
+| --- | --- | --- | --- |
+| Cold launch on the tasbih: no wrong geometry before settling | PASS | iOS simulator (iPhone 17 Pro, iOS 26.2) | `evidence/release-2026-11-13/smoke-9a259bd.txt`, `cold-launch-9a259bd-frames-10fps.jpg` |
+| Back from Home, Adhkar, Prayers; Done returns to the origin | PASS | iOS simulator | `smoke-9a259bd.txt` |
+| Tasbih 32 → 33 → 34; 99 → tahlil → Completed; no count past the end; reset asks first | PASS | iOS simulator | `smoke-9a259bd.txt`, `tasbih-99-vs-100-completed.jpg` |
+| Hifz setup and counts kept across a force-quit | PASS | iOS simulator | `smoke-9a259bd.txt` |
+| Reading from the bundle with no network request | PASS (no external request made); airplane mode itself NOT TESTED | iOS simulator | `smoke-9a259bd.txt` |
+| The eight deep links the widget sends | PASS | iOS simulator | `smoke-9a259bd.txt` |
+| Widget pages switching on the Home Screen | NOT RE-RUN (passed 2026-11-09; widget code byte-identical since) | — | round 2026-11-09 below |
+| Microphone: not requested before a tap; stops when the app is backgrounded | PASS | iOS simulator | `smoke-9a259bd.txt` |
+| Microphone permission denial | NOT TESTED (the simulator grants it regardless) | — | phone test sheet E1 |
+| Interface text follows the system text size, live; reader keeps its own sizing | PASS (visual, simulator) | iOS simulator | `docs/ACCESSIBILITY.md` and the `text-size-*` images |
+| VoiceOver, TalkBack, large text on Android | NOT TESTED | — | `docs/ACCESSIBILITY.md` |
+| Everything on Android at runtime | BLOCKED | — | no device; emulator image incomplete |
+| Driving, leaving/entering home, bedtime, haptics, compass, battery, Fajr alarm, athan at a prayer time | PENDING on hardware | — | `docs/IPHONE-TEST-SHEET.md` section F |
+
+### Content status (all scholarly review still pending; no approval is claimed)
+
+- **Entering home shows the du'a of Abu Dawud 5096, graded da'if by every grader in the dataset. It is enabled.** The
+  owner chose this on 2026-11-02 (commit `1108143`); it is the one entry marked `weak`, its card shows the grade and its
+  reminder's source line ends "· Da'if" (`adhkar-entering-home-abudawud-5096-shown-with-daif.jpg`). Older lines in this
+  file and in `CONTENT-PROVENANCE.md` that said the wording was excluded were true before that date and are now
+  annotated. It is not a policy violation in the code (the tests allow exactly this marked exception), but it is a
+  decision the reviewer is asked to confirm or reverse. A reversible way back, **if** the owner or reviewer wants it:
+  revert `1108143`'s data change so entering home again shows the Sahih Muslim guidance without a fixed wording; no
+  saved data depends on it.
+- Guided tasbih variants: wording and count rest on different narrations and are listed separately in
+  `REVIEW-PACKET.md` (regenerated from the candidate). One cited second chain (`muslim:1350`) has no in-book reference
+  in the dataset; it is now named without a link (`9a259bd`).
+- Tajweed lessons: four drafts, labelled. Adhkar: awaiting scholarly review, labelled. Athan recordings: not yet
+  listened to by a person.
+- Rights: `RIGHTS-INVENTORY.md`; artwork: `ARTWORK-PROVENANCE.md`. Withheld items stay withheld.
+
+### Known defects in the candidate
+
+| # | Defect | Blocks beta? |
+| --- | --- | --- |
+| A1–A5 | Text-size limits and reader gaps listed in `docs/ACCESSIBILITY.md` | No for a closed beta; A4 matters for a public release |
+| C1 | The ten artwork source PNGs are not archived with the project (only the optimized files are) | No |
+| C2 | Milestone haptics have no distinct pattern; tasbih history has no screen (both partial features, not regressions) | No |
+
+### Blockers and the owner's next actions
+
+| Blocker | Blocks | Owner action |
+| --- | --- | --- |
+| No Apple Distribution identity on this Mac | TestFlight | Distribute the archive from Xcode Organizer, or add the certificate |
+| No Android upload key | Play | Create it once (`docs/RELEASE-SIGNING.md`) |
+| No Android device; emulator image incomplete | every Android runtime check | Approve one download: `system-images;android-36.1;google_apis_playstore;arm64-v8a` revision 4, **1.96 GB** from dl.google.com (it matches the existing `Medium_Phone_API_36.1` emulator), or connect a phone |
+| Candidate not on the iPhone | all real-device checks | Approve the backup-first in-place install of `9a259bd` (`docs/IPHONE-TEST-SHEET.md`) |
+| No assistive-technology check | a public release | VoiceOver pass on the phone (test sheet D4) |
+| Religious content unreviewed | a public release without labels | Give `docs/REVIEW-PACKET.md` to a qualified reviewer |
+| Rights holders not asked | re-enabling the withheld font, reciters and athan library | Decide whether to write to them |
+
+---
+
+# HISTORICAL ROUNDS (kept as written; superseded where the summary above differs)
+
+Each tick names its evidence. Browser and unit tests do not stand in for native, simulator or device results, and
+nothing here is a store, privacy or accuracy certification. (This file began on 2026-10-25, branch `feature/mushaf-design-locate`.)
+
+## Round 2026-11-13 (historical): finishing the candidate (`feature/mushaf-reader-accuracy`)
+
+Candidate code commit **at the time**: `98bc14d` (superseded by `9a259bd`, see the current status). Platforms: iPhone 17 Pro simulator, iOS 26.2, Xcode 27.0 (Debug builds for the checks,
 Release for the archive); Android builds on this Mac with JDK 21. Nothing was pushed, merged, uploaded or installed on a
 phone. Evidence: `evidence/release-2026-11-13/`. "Blocks beta" means the proposed TestFlight / Play internal-testing beta.
 
@@ -56,7 +139,7 @@ configuration, `8a81776` rights, `4d7e2f9` widget privacy manifest, `1b54515` do
 Remaining real-device checks: the cold start and Back on the iPhone; text size on the iPhone; VoiceOver; microphone
 lifecycle, sharing, reminders and the widget after this build; everything Android.
 
-## Round 2026-11-09: the approved illustrated backgrounds
+## Historical · Round 2026-11-09: the approved illustrated backgrounds
 
 Asset report, screenshots and the contrast measurement: `evidence/art-backgrounds-2026-11-09/` (README there).
 
@@ -75,7 +158,7 @@ Asset report, screenshots and the contrast measurement: `evidence/art-background
 | Arabic right to left in the widget, VoiceOver, Increase Contrast fallback on a device | NOT TESTED | pictures are `accessibilityHidden`; Increase Contrast is handled in code (unit-checked), not seen on screen |
 | Physical iPhone / Android device | NOT RUN | the new build was not installed on the owner's phone |
 
-## Round 2026-11-08 (3): app-wide emerald identity
+## Historical · Round 2026-11-08 (3): app-wide emerald identity
 
 | Check | Result | Evidence |
 | --- | --- | --- |
@@ -89,7 +172,7 @@ Asset report, screenshots and the contrast measurement: `evidence/art-background
 | VoiceOver / Dynamic Type | NOT TESTED / FAIL (known gap, unchanged) | no markup semantics changed except decorative classes |
 | Android WebView | NOT RUN | no device (see round 2) |
 
-## Round 2026-11-08 (2): steps removed, smart adhkar, widget redesign (`feature/mushaf-reader-accuracy`)
+## Historical · Round 2026-11-08 (2): steps removed, smart adhkar, widget redesign (`feature/mushaf-reader-accuracy`)
 
 Same legend as below. Simulator = iPhone 16 Pro, iOS 18.6, Debug build of `f8e0d92` or later. Commits: `120ff12`
 (steps, schema v29), `1e562a7` (widget), `f8e0d92` (reminders), `beaa477` (Android colours).
@@ -121,7 +204,7 @@ Same legend as below. Simulator = iPhone 16 Pro, iOS 18.6, Debug build of `f8e0d
 | VoiceOver on the widget and the new screens | NOT TESTED | labels set on every tab and row (static) |
 | Physical iPhone UI of this round | NOT TESTED | installed and data verified; the phone could not be driven |
 
-## Beta round 2026-11-08 (`feature/mushaf-reader-accuracy`, phases 3–9)
+## Historical · Beta round 2026-11-08 (`feature/mushaf-reader-accuracy`, phases 3–9)
 
 PASS = run and passed, with the evidence named; FAIL = run and failed; BLOCKED = could not be run here (reason given);
 NOT TESTED = not attempted in this round. Simulator = iPhone 16 Pro, iOS 18.6, Debug build of the commit under test.
@@ -377,7 +460,7 @@ Native compilation and device testing (carried over):
 ## Smart reminders
 
 - [x] Rules engine, timed-reminder ids, prayer windows, completions and v5 migration covered by unit tests.
-- [x] Adhkar texts verified offline as verbatim slices of committed source hadiths; grades recorded; weak entering-home wording excluded.
+- [x] Adhkar texts verified offline as verbatim slices of committed source hadiths; grades recorded; weak entering-home wording excluded. *(Superseded: true when written. Since commit `1108143`, 2026-11-02, the entering-home wording of Abu Dawud 5096 is shown at the owner's choice, marked weak. See the current summary at the top.)*
 - [ ] Physical iPhone: Home/Work/Mosque exits and entries with the app closed, after force-quit, after reboot, in Low Power Mode; measure delay.
 - [ ] Physical iPhone: vehicle reminder on real drives (significant-change wake + motion history) and the CarPlay/Bluetooth Shortcut route.
 - [ ] Physical Android: geofences and `IN_VEHICLE` transitions with battery optimisation on/off, after reboot (BootReceiver), on Android 10–15.
@@ -455,4 +538,4 @@ Native compilation and device testing (carried over):
 - [ ] Review account/child/subscription obligations only when those capabilities are implemented.
 - [ ] Build signed distribution artifacts and submit through the owner's developer accounts.
 
-There is no IPA, APK, store publication, or guaranteed store acceptance in this delivery.
+There is no IPA, APK, store publication, or guaranteed store acceptance in this delivery. *(Historical: true of that early delivery. Debug and unsigned release APKs and a development-signed iOS archive now build; see the current status at the top for exactly what each is.)*

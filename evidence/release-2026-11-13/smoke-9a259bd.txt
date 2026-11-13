@@ -1,0 +1,50 @@
+Smoke test of candidate 9a259bd, Debug build, iPhone 17 Pro simulator (iOS 26.2, Xcode 27.0), 2026-11-13.
+Fixture data only (seeded into the simulator); taps scripted inside the app's web view unless marked "real touch".
+
+Cold launch (fresh install, opened on the tasbih)
+  geometry log: insets 0/0 while waiting -> 62/34 px at 393 ms -> shown at 929 ms with the final geometry
+  frames: cold-launch-9a259bd-frames-10fps.jpg (dark, loading mark, then the scene; identical frames afterwards)
+
+Phase 1
+  PASS Back: Home->Tasbih->Back => #today
+  PASS Back: Adhkar->Tasbih->Back => #adhkar
+  PASS Tasbih starts at saved count => 32
+  PASS Tasbih 33: phrase changes to al-hamdu lillah, the 33 chip lights
+  PASS Tasbih 34
+  PASS Tasbih 99 after 65 rapid taps: exactly 99, not complete, the tahlil is shown
+  PASS Tasbih 100: "Completed / Total 100", final dhikr on the card, Done shown, tap surface disabled
+  PASS No count past the end => 100
+  PASS Reset asks first ("Start the tasbih after Fajr again from zero?")
+  PASS Cancel keeps the completed session => 100
+  PASS Done returns to the origin => #prayer tab=today
+  PASS Reopened: still completed => 100
+  PASS Confirmed reset => 0
+  PASS Three taps for the relaunch check => 3
+  PASS Reader shows Quran text from the bundle => #reader, external network requests = 0
+  INFO Hifz set up before force-quit => surah 112, ayah 1-2, level "Hide some"
+
+Phase 2 (process killed, relaunched, nothing reinstalled)
+  INFO Home offers "Continue memorising" => true
+  PASS Hifz setup kept across force-quit => identical
+  PASS Saved tasbih count kept across force-quit => 3
+
+Deep links the widget sends (app in the foreground)
+  ayahflow://prayer            -> Prayers, Times tab
+  ayahflow://adhkar            -> Adhkar
+  ayahflow://counter/istighfar -> Istighfar counter
+  ayahflow://moment/enter_home -> Entering home
+  ayahflow://ayah/2:255        -> reader
+  ayahflow://occasions         -> Islamic occasions
+  ayahflow://tasbih/fajr       -> Tasbih after Fajr
+  ayahflow://home              -> Home
+Widget pages switching in place on the Home Screen: NOT RE-RUN (widget Swift byte-identical to 54907f8, passed 2026-11-09).
+
+Microphone
+  PASS no getUserMedia call before the record tap
+  PASS recording starts on the tap (1 live track, timer running)
+  PASS Home button (real button press): on "hidden" the track count is 0 at once; back in the app the button is idle
+  NOT TESTED permission denial: the simulator grants the microphone even after `simctl privacy revoke`
+
+Real navigation with touch (earlier in this round, cdabaf7): cold-start deep link prompt accepted by a real tap.
+Not exercised here (need hardware): driving, leaving/entering home, bedtime reminders, haptics, compass, battery,
+VoiceOver, the widget on a real Home Screen, anything on Android.

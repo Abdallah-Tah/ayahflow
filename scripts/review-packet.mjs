@@ -27,7 +27,7 @@ the user's own taps. Hadith texts come from the fawazahmed0/hadith-api dataset (
 | Section | Reviewer (name, qualification) | Recitation convention checked | Date | Version / commit reviewed | Result |
 | --- | --- | --- | --- | --- | --- |
 | 1. Tajweed lessons | | Hafs 'an 'Asim | | | |
-| 2. Adhkar for moments | | n/a | | | |
+| 2. Adhkar for moments (including the decision on entering home) | | n/a | | | |
 | 3. Tasbih and counters | | n/a | | | |
 | 4. Rotating dhikr | | n/a | | | |
 | 5. Dhikr library | | n/a | | | |
@@ -39,11 +39,40 @@ for (const l of LESSONS) {
     for (const k of ['description', 'tip', 'question']) out.push(`- ${k} (EN): ${l[k].en}\n- ${k} (FR): ${l[k].fr}\n- ${k} (AR): ${l[k].ar}`);
     out.push(`- Choices: ${JSON.stringify(l.choices)}\n- Answer: ${JSON.stringify(l.answer)}\n- Source given: ${typeof l.source === 'string' ? l.source : JSON.stringify(l.source)}\n- Reviewer's decision: ____________________\n`);
 }
-out.push(`\n## 2. Adhkar for moments (${A.ADHKAR_ENTRIES.length}; status in the app: ${A.ADHKAR_REVIEW})\n\n| # | Occasion (EN) | Arabic text | Repeat | Source and grades | Also | Decision |\n| --- | --- | --- | --- | --- | --- | --- |`);
-A.ADHKAR_ENTRIES.forEach((e, i) => out.push(`| ${i + 1} | ${cell(e.title.en)} | ${cell(e.text ?? '(Quran passage, shown from the Tanzil text)')} | ${e.repeat ?? 1} | ${cell(src(e.source))} | ${cell((e.also ?? []).map(src).join(' · '))} | |`));
-out.push(`\n## 3. Tasbih after prayer and counters (${A.COUNTERS.length})\n\n| Counter | Step | Arabic text | Count | Source and grades | Decision |\n| --- | --- | --- | --- | --- | --- |`);
-for (const c of A.COUNTERS) c.steps.forEach((s, i) => out.push(`| ${cell(c.title.en)} (total ${c.total}) | ${i + 1} | ${cell(s.text)} | ${s.count} | ${cell(src(s.source))} | |`));
-out.push(`\nTasbih variants offered after prayer: ${A.TASBIH_VARIANTS.map(v => `${v} = ${A.counter(v).steps.map(s => s.count).join(' + ')}`).join('; ')}. The session is marked complete only when the whole variant is counted.\n`);
+const ref = s => s ? `\`${s.ref}\`${s.inBook && s.inBook.book > 0 ? ` (in-book ${s.inBook.book}/${s.inBook.hadith})` : s.inBook ? ' (no in-book reference in the dataset)' : ''}` : '';
+const allWeak = e => e.source.grades.length > 0 && e.source.grades.every(g => /daif/i.test(g.grade));
+const known = new Set(A.MOMENTS);
+const status = e => {
+    const shown = (e.moments ?? []).filter(m => known.has(m));
+    if (!shown.length) return 'RETAINED IN DATA, NOT SHOWN (no moment uses it)';
+    return `ENABLED: shown in Adhkar and in the reminder for ${shown.join(', ')}${e.weak ? '. **Marked weak**: the card shows the grade and the reminder\'s source line ends "· Da\'if"' : ''}`;
+};
+out.push(`\n## How to read the references\n
+- **Dataset IDs** (\`abudawud:5096\`, \`muslim:1352\`) are \`collection:hadithnumber\` exactly as in the dataset fawazahmed0/hadith-api@1, Arabic editions. They are kept unchanged.
+- **In-book reference** (book/hadith) is recorded beside each ID and matches sunnah.com's "in-book reference", so the page is \`sunnah.com/<collection>/<book>/<hadith>\`.
+- For **Sahih Muslim** the dataset's running numbers differ from the reference numbers printed on sunnah.com (which use forms such as 597a), so the app shows Muslim sources as "Book x, Hadith y", not by the dataset number.
+- **Displayed Arabic** is a verbatim slice of the stored narration with two documented changes (\`scripts/build-adhkar.mjs\`): the edition's typing of lām-alif marks and of yā' is normalised for display (لاَ → لَا, شَىْءٍ → شَيْءٍ), and «،» reading pauses are added between phrases. The pauses are reading aids, not part of the narration. Tests check that removing them gives back the source.
+- **Grades** are the dataset's, reported as given. An empty list means the dataset records no grade for that collection (the two Sahihs).\n`);
+out.push(`\n## 2. Adhkar for moments (${A.ADHKAR_ENTRIES.length}; status in the app: ${A.ADHKAR_REVIEW})\n
+Inclusion policy in the code (\`tests/adhkar.test.mjs\`): no dhikr may rest on a narration graded weak by every grader the dataset records, **except entries explicitly marked \`weak\`**. Marked weak in this build: ${A.ADHKAR_ENTRIES.filter(e => e.weak).map(e => `\`${e.id}\``).join(', ') || 'none'}. Entries whose graders all say weak but are not marked: ${A.ADHKAR_ENTRIES.filter(e => allWeak(e) && !e.weak).map(e => e.id).join(', ') || 'none'}.
+
+**Entering home (\`enter-home\`, Abu Dawud 5096).** Enabled and displayed. Earlier builds showed, for entering home, the guidance to remember Allah on entering (Sahih Muslim) without a fixed wording, and the documents said the 5096 wording was "not used". On 2026-11-02 the owner chose to show the 5096 wording, marked weak (commit \`1108143\`). The reviewer is asked to decide whether it should stay (with its grade shown), be replaced, or be removed; nothing has been changed pending that decision.
+
+| # | ID | Occasion (EN) | Arabic text as displayed | Repeat | Source: dataset ID, in-book, grades | Also | Status in this build | Decision |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |`);
+A.ADHKAR_ENTRIES.forEach((e, i) => out.push(`| ${i + 1} | \`${e.id}\` | ${cell(e.title.en)} | ${cell(e.text ?? '(Quran passage, shown from the Tanzil text)')} | ${e.repeat ?? 1} | ${ref(e.source)} ${cell(src(e.source))} | ${cell((e.also ?? []).map(x => `${ref(x)} ${src(x)}`).join(' · '))} | ${status(e)} | |`));
+out.push(`\n## 3. Tasbih after prayer and counters (${A.COUNTERS.length})\n
+For each counter the **wording** of a phrase and the **count and occasion** can rest on different narrations. They are listed separately; a citation in the "wording" column is not offered as evidence for the count, and the reverse.
+
+| Counter (ID) | Step | Arabic text as displayed | Count | Wording taken from | Count and occasion rest on | Phrases in that narration that state the count | Decision |
+| --- | --- | --- | --- | --- | --- | --- | --- |`);
+for (const c of A.COUNTERS) c.steps.forEach((s, i) => out.push(`| ${cell(c.title.en)} (\`${c.id}\`, total ${c.total}${c.atLeast ? ', "more than"' : ''}) | ${i + 1} | ${cell(s.text)} | ${s.count} | ${ref(s.source)} ${cell(src(s.source))} | ${ref(c.source)} ${cell(src(c.source))}${(c.also ?? []).length ? `; also ${c.also.map(ref).join(', ')}` : ''} | ${cell((c.evidence ?? []).map(x => `«${x}»`).join(' · '))} | |`));
+out.push(`\n### The three guided tasbih variants after prayer\n
+| Variant | Steps | Total | Wording of subhanallah / alhamdulillah / Allahu akbar | Closing phrase | Count and "after every prayer" | Notes for the reviewer |
+| --- | --- | --- | --- | --- | --- | --- |`);
+for (const v of A.TASBIH_VARIANTS) { const c = A.counter(v), last = c.steps.at(-1), closing = c.steps.length === 4;
+    out.push(`| \`${v}\` | ${c.steps.map(s => s.count).join(' + ')} | ${c.total} | ${ref(c.steps[0].source)}: a narration about these words, used for their wording only | ${closing ? `${cell(last.text)}, said once, from ${ref(last.source)}` : 'none'} | ${ref(c.source)}; phrases: ${cell(c.evidence.map(x => `«${x}»`).join(' · '))}${(c.also ?? []).length ? `; also cited: ${c.also.map(ref).join(', ')}` : ''} | ${(c.also ?? []).some(x => x.inBook && !(x.inBook.book > 0)) ? 'One "also" citation has no in-book reference in the dataset, so the app names it without a link. ' : ''}The session is complete only when the whole variant is counted${closing ? ' (100, not at the end of the 99 beads)' : ''}. |`); }
+out.push('');
 out.push(`\n## 4. Rotating dhikr (${A.ROTATION.length})\n\n| # | Arabic text | Source and grades | Decision |\n| --- | --- | --- | --- |`);
 A.ROTATION.forEach((r, i) => out.push(`| ${i + 1} | ${cell(r.text)} | ${cell(src(r.source))} | |`));
 out.push(`\n## 5. Dhikr library (${A.LIBRARY.length})\n\n| # | Title (EN) | Arabic text | Note shown (EN) | Source and grades | Decision |\n| --- | --- | --- | --- | --- | --- |`);
