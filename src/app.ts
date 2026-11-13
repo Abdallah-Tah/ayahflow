@@ -360,8 +360,10 @@ function fitPage(on?: HTMLElement): void {
 }
 /** Whether the last input was the keyboard (not a touch, pen or mouse): focus is moved back for keyboard users only. */
 let keyboardUse = false;
-document.addEventListener('keydown', () => { keyboardUse = true; }, true);
-document.addEventListener('pointerdown', () => { keyboardUse = false; }, true);
+/** The tasbih puts focus back on its tap surface after each count, for keyboard and switch users; its focus ring is drawn
+ * only while the keyboard is in use, so a finger tapping the beads never leaves a gold frame round the screen. */
+document.addEventListener('keydown', () => { keyboardUse = true; document.documentElement.classList.add('kbd'); }, true);
+document.addEventListener('pointerdown', () => { keyboardUse = false; document.documentElement.classList.remove('kbd'); }, true);
 /** Keyboard: the verses of a page (or of a surah in Easy reading) are one Tab stop, at the verse last opened or read,
  * and ↑/↓ (Home/End) move between them; ←/→ stay the page turn. A page holds up to 42 verses (page 585), a surah 286. */
 function roveVerses(at?: HTMLElement): void {

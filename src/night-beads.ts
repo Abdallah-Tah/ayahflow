@@ -562,8 +562,11 @@ let shown = 0, shownKey = '', target = 0, ended = false;
 let raf = 0, skyTimer: ReturnType<typeof setInterval> | null = null, listening = false;
 /** Lays the strand out again when the words above it change size: a font arriving late, a longer dhikr, larger text. */
 let watch: ResizeObserver | null = null;
-/** And twice more shortly after the stage opens, for what arrives without a resize: the screen's safe areas on first launch. */
-let settling: ReturnType<typeof setTimeout>[] = [];
+/** Whether the screen's geometry can be trusted. Until it can, the stage shows its velvet and a quiet loading mark, and
+ * nothing is laid out where it might be seen to jump (see `checkReady`). Once true it stays true for the app's run. */
+let ready = false, fontsOk = false, gaveUp = false, checking = false, failsafe: ReturnType<typeof setTimeout> | null = null;
+/** An invisible element padded by the safe-area insets: its size changes, and its observer fires, when the insets arrive. */
+let insetProbe: HTMLElement | null = null, insetWatch: ResizeObserver | null = null;
 const reducedMotion = () => !!frame?.still || (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
 
 function at(L: Layout, s: number): { x: number; y: number; a: number; z: number } {
@@ -609,7 +612,7 @@ function fit(): void {
     if (box.width !== cw || box.height !== ch || nextDpr !== dpr) { cw = box.width; ch = box.height; dpr = nextDpr; strandCanvas.width = Math.round(cw * dpr); strandCanvas.height = Math.round(ch * dpr); skyDrawn = ''; }
 }
 function drawSky(): void {
-    if (!frame || !skyCanvas || document.hidden) return;
+    if (!frame || !skyCanvas || document.hidden || !ready) return;
     const name = frame.skyNow(), d = Math.min(dpr, 2), img = picture(SKIES[name].art, () => { skyDrawn = ''; drawSky(); }), key = `${name}-${cw}-${ch}-${d}-${!!img}-${Math.round(layout?.floor ?? 0)}`;
     if (key === skyDrawn) return;
     // A change of sky while the tasbih is open fades across; the count and the strand are not touched.
@@ -650,6 +653,7 @@ function halo(g: G, x: number, y: number, r: number, a: number): void {
 function drawStrand(now: number, dt = 0): void {
     const f = frame, c = strandCanvas, L = layout;
     if (!f || !c || !L) return;
+    if (!ready) { drawWaiting(c.getContext('2d')!); return; }
     const g = c.getContext('2d')!, still = reducedMotion(), r = L.r, hk = L.head / HEAD_H, P = sized(f.design, f.shape, r, hk, dpr), rotate = f.shape !== 'round';
     const size = L.items.length, scale = r / 8, pitch = PB * r * SHAPES[f.shape].sx;
     fitChain(size);
@@ -752,7 +756,7 @@ function frameLoop(now: number): void {
     drawStrand(now, dt);
     if (anim || now - lastTouch < REST_AFTER_MS) raf = requestAnimationFrame(frameLoop); else lastFrame = 0;
 }
-const runLoop = () => { if (!raf && !reducedMotion() && !document.hidden) raf = requestAnimationFrame(frameLoop); };
+const runLoop = () => { if (!raf && ready && !reducedMotion() && !document.hidden) raf = requestAnimationFrame(frameLoop); };
 function tween(to: number, ms: number): void {
     if (reducedMotion()) { shown = to; anim = null; swing = { ...SWING_REST }; drawStrand(performance.now()); return; }
     anim = { from: shown, to, t0: performance.now(), ms };
@@ -760,6 +764,86 @@ function tween(to: number, ms: number): void {
 }
 /** A jolt to the hanging piece: from the bead being pulled, or a stronger one when the strand is finished. */
 function jolt(by: number): void { if (!reducedMotion()) swing = { ...swing, mv: swing.mv + by * .3, tv: swing.tv + by * 1.6 }; }
+/* Readiness. On a cold launch iOS shows the web view before it has told it the screen's safe areas: for a moment every
+ * inset reads 0, so the words sit under the status bar and the strand is laid out for the wrong space, and then
+ * everything jumps when the real insets arrive (measured on the simulator: about half a second after the first frame
+ * on a fresh install). The Arabic card's height also waits on its font. So the stage holds back until the fonts it uses
+ * have loaded, the insets are real, and the layout measures the same on two frames running; then it appears once. */
+export interface Insets { top: number; right: number; bottom: number; left: number }
+/** True while the insets cannot be real yet: on iOS a portrait screen always has at least the status bar's inset, so all
+ * four at 0 there means the web view has not been told yet. Elsewhere (Android, the browser, a landscape iPhone with a
+ * home button) 0 can be the truth, so it is taken as given. */
+export function insetsProvisional(ins: Insets, ios: boolean, width: number, height: number): boolean {
+    return ios && height > width && !(ins.top || ins.right || ins.bottom || ins.left);
+}
+const isIOS = () => (window as unknown as { Capacitor?: { getPlatform?: () => string } }).Capacitor?.getPlatform?.() === 'ios';
+function readInsets(): Insets {
+    if (!insetProbe) {
+        insetProbe = document.createElement('div'); insetProbe.setAttribute('aria-hidden', 'true');
+        insetProbe.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)';
+        document.body.append(insetProbe);
+    }
+    const cs = getComputedStyle(insetProbe), px = (v: string) => parseFloat(v) || 0;
+    return { top: px(cs.paddingTop), right: px(cs.paddingRight), bottom: px(cs.paddingBottom), left: px(cs.paddingLeft) };
+}
+/** The faces the stage's words are set in, for the very text shown, loaded before anything is measured. */
+function fontsFor(el: HTMLElement): Promise<unknown> {
+    const fs = document.fonts;
+    if (!fs?.load) return Promise.resolve();
+    const loads = [...el.querySelectorAll<HTMLElement>('.night-name, .night-text, .night-phonetic, .night-num')].map(n => {
+        const c = getComputedStyle(n);
+        return fs.load(`${c.fontStyle} ${c.fontWeight} ${c.fontSize} ${c.fontFamily}`, n.textContent || undefined).catch(() => []);
+    });
+    return Promise.all(loads).then(() => fs.ready);
+}
+function fontsLoaded(el: HTMLElement): boolean {
+    const fs = document.fonts;
+    if (!fs?.check) return true;
+    if (fs.status !== 'loaded') return false;
+    return [...el.querySelectorAll<HTMLElement>('.night-name, .night-text, .night-phonetic, .night-num')].every(n => {
+        const c = getComputedStyle(n);
+        try { return fs.check(`${c.fontStyle} ${c.fontWeight} ${c.fontSize} ${c.fontFamily}`, n.textContent || undefined); } catch { return true; }
+    });
+}
+const decoded = new Set<string>();
+const geometryKey = () => `${layout?.key}|${cw}x${ch}|${Math.round(layout?.ring.x ?? 0)},${Math.round(layout?.ring.y ?? 0)}`;
+/** Lays out (out of sight) and, once nothing is still arriving, shows the stage. Called by every event that could
+ * change the geometry while waiting: the insets' observer, the fonts, a resize, the words' own size changing. */
+function checkReady(frames = 0): void {
+    if (ready || checking || !stage || !frame || document.hidden) return;
+    if (!fontsOk || (!gaveUp && insetsProvisional(readInsets(), isIOS(), window.innerWidth, window.innerHeight))) return;
+    // The prayer's picture too, loaded and decoded, so the first frame shown is the whole scene and not a bare page.
+    const art = SKIES[frame.skyNow()].art, img = picture(art, () => { if (stage) checkReady(); });
+    if (!gaveUp && !img) return;
+    if (!gaveUp && img && !decoded.has(art)) { const done = () => { decoded.add(art); if (stage) checkReady(); }; void img.decode().then(done, done); return; }
+    checking = true;
+    fit(); const before = geometryKey();
+    requestAnimationFrame(() => {
+        checking = false;
+        if (ready || !stage || !frame) return;
+        fit();
+        if (geometryKey() === before || frames >= 20) reveal(); else checkReady(frames + 1);
+    });
+}
+function reveal(): void {
+    ready = true;
+    if (failsafe) { clearTimeout(failsafe); failsafe = null; }
+    document.documentElement.classList.remove('night-wait');
+    if (!stage) return;
+    stage.removeAttribute('aria-busy');
+    fit(); drawSky(); lastTouch = performance.now(); drawStrand(lastTouch); runLoop();
+    if (!reducedMotion()) for (const n of [...stage.children, document.querySelector('.app-header')]) n?.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: 'ease-out' }); // over the stage's own dark velvet, never the page behind it
+}
+/** While waiting: a small ring of gold beads, still, in the middle of the velvet. */
+function drawWaiting(g: G): void {
+    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, cw, ch);
+    const x = cw / 2, y = ch * .46;
+    for (let i = 0; i < 11; i++) {
+        const a = i / 11 * Math.PI * 2 - Math.PI / 2;
+        g.fillStyle = `rgba(217,187,121,${(.25 + .45 * i / 10).toFixed(2)})`;
+        g.beginPath(); g.arc(x + Math.cos(a) * 15, y + Math.sin(a) * 15, 2.6, 0, 7); g.fill();
+    }
+}
 /** Draws the look into a freshly rendered stage. The two canvases are kept between renders, so each tap only redraws the strand. */
 export function mountNightBeads(el: HTMLElement, next: NightFrame): void {
     const same = shownKey === next.key && !!frame && frame.strand.beads === next.strand.beads && frame.design === next.design && frame.shape === next.shape;
@@ -768,13 +852,20 @@ export function mountNightBeads(el: HTMLElement, next: NightFrame): void {
     skyCanvas.className = strandCanvas.className = 'night-layer';
     skyCanvas.setAttribute('aria-hidden', 'true'); strandCanvas.setAttribute('aria-hidden', 'true');
     el.querySelector('.night-canvases')!.append(skyCanvas, strandCanvas);
+    if (!ready && fontsLoaded(el) && !insetsProvisional(readInsets(), isIOS(), window.innerWidth, window.innerHeight)) { fontsOk = true; ready = true; } // opened on a settled screen: shown at once
+    document.documentElement.classList.toggle('night-wait', !ready);
+    if (ready) el.removeAttribute('aria-busy'); else el.setAttribute('aria-busy', 'true');
     fit(); drawSky(); listen();
     watch?.disconnect();
-    if (typeof ResizeObserver === 'function') { watch = new ResizeObserver(() => relayout(el)); for (const part of el.querySelectorAll('.night-top, .night-head, .night-glass')) watch.observe(part, { box: 'border-box' }); }
-    void document.fonts?.ready.then(() => relayout(el));
-    document.fonts?.addEventListener?.('loadingdone', () => relayout(el), { once: true });
-    for (const t of settling) clearTimeout(t);
-    settling = [400, 1500].map(ms => setTimeout(() => relayout(el), ms));
+    if (typeof ResizeObserver === 'function') {
+        watch = new ResizeObserver(() => relayout(el)); for (const part of el.querySelectorAll('.night-top, .night-head, .night-glass')) watch.observe(part, { box: 'border-box' });
+        readInsets(); insetWatch ??= new ResizeObserver(() => { if (stage) relayout(stage); }); insetWatch.observe(insetProbe!, { box: 'border-box' });
+    }
+    if (!ready) {
+        if (!fontsOk) void fontsFor(el).then(() => { fontsOk = true; if (stage) checkReady(); });
+        // Only a safety net, never the signal: should the insets never look real (an unusual screen), show the stage anyway.
+        failsafe ??= setTimeout(() => { failsafe = null; gaveUp = true; fontsOk = true; if (stage) checkReady(); }, 4000);
+    }
     const now = performance.now(), place = placeOf(next.count, next.strand);
     shownKey = next.key; lastTouch = now;
     if (!same) {
@@ -793,11 +884,12 @@ export function mountNightBeads(el: HTMLElement, next: NightFrame): void {
     target = place.counted; ended = place.ended;
     if (!step) { drawStrand(now); runLoop(); }
 }
-function relayout(el: HTMLElement): void { if (stage === el && frame) { fit(); drawSky(); drawStrand(performance.now()); } }
+function relayout(el: HTMLElement): void { if (stage !== el || !frame) return; if (!ready) { checkReady(); return; } fit(); drawSky(); drawStrand(performance.now()); }
 export function unmountNightBeads(): void {
     pulls = [];
     watch?.disconnect(); watch = null;
-    for (const t of settling) clearTimeout(t); settling = [];
+    insetWatch?.disconnect();
+    document.documentElement.classList.remove('night-wait');
     cancelAnimationFrame(raf); raf = 0; anim = null; lastFrame = 0; lastVs = 0; swing = { ...SWING_REST }; chain = makeChain(0);
     if (skyTimer) { clearInterval(skyTimer); skyTimer = null; }
     frame = null; stage = null; shownKey = ''; skyName = '';
@@ -807,9 +899,10 @@ function listen(): void {
     if (!skyTimer) skyTimer = setInterval(() => { if (frame && !document.hidden) { fit(); drawSky(); } }, 60000);
     if (listening) return;
     listening = true;
-    window.addEventListener('resize', () => { if (stage && frame) { fit(); drawSky(); drawStrand(performance.now()); } });
+    window.addEventListener('resize', () => { if (stage && frame) relayout(stage); });
     document.addEventListener('visibilitychange', () => {
         if (document.hidden) { cancelAnimationFrame(raf); raf = 0; lastFrame = 0; return; }
+        if (frame && !ready) { checkReady(); return; }
         if (frame) { drawSky(); lastTouch = performance.now(); drawStrand(lastTouch); runLoop(); }
     });
 }

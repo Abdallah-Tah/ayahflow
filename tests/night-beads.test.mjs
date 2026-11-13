@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { initialState, validateState, STATE_VERSION, TASBIH_THEMES, NIGHT_DESIGNS, NIGHT_SHAPES, NIGHT_SKIES, defaultNightBeads } from '../www/js/engine.js';
 import { COUNTERS } from '../www/js/adhkar.js';
-import { phoneticFor, cycleFor, markersFor, autoSkyAt, stepChoice, swingStep, SWING_REST, makeChain, chainStep, strandFor, placeOf, crossing, drapeLine, beadRadius, pullOffset } from '../www/js/night-beads.js';
+import { phoneticFor, cycleFor, markersFor, autoSkyAt, stepChoice, swingStep, SWING_REST, makeChain, chainStep, strandFor, placeOf, crossing, drapeLine, beadRadius, pullOffset, insetsProvisional } from '../www/js/night-beads.js';
 import { counter, TASBIH_VARIANTS } from '../www/js/adhkar.js';
 
 const read = p => readFileSync(new URL(p, import.meta.url), 'utf8');
@@ -190,7 +190,7 @@ test('A pull on one bead ripples outward along the strand, stays small, and sett
 });
 
 test('Reduce Motion: no sliding, sway, ripple, glow pulses or sky fade; the strand is drawn at the count at once', () => {
-    assert.match(module_, /const runLoop = \(\) => \{ if \(!raf && !reducedMotion\(\) && !document\.hidden\)/);
+    assert.match(module_, /const runLoop = \(\) => \{ if \(!raf && ready && !reducedMotion\(\) && !document\.hidden\)/);
     assert.match(module_, /if \(reducedMotion\(\)\) \{ shown = to; anim = null; swing = \{ \.\.\.SWING_REST \};/);
     assert.match(module_, /const REST_AFTER_MS = 45000;/);
     assert.match(module_, /anim \|\| now - lastTouch < REST_AFTER_MS/);
@@ -202,7 +202,7 @@ test('Reduce Motion: no sliding, sway, ripple, glow pulses or sky fade; the stra
 test('Nothing is drawn in the background, and the sky never restarts the session', () => {
     assert.match(module_, /if \(!frame \|\| document\.hidden\) \{ lastFrame = 0; return; \}/);
     assert.match(module_, /if \(document\.hidden\) \{ cancelAnimationFrame\(raf\); raf = 0;/);
-    assert.match(module_, /if \(!frame \|\| !skyCanvas \|\| document\.hidden\) return;/);
+    assert.match(module_, /if \(!frame \|\| !skyCanvas \|\| document\.hidden \|\| !ready\) return;/);
     // The sky is redrawn on its own canvas; the strand's position, key and count are not touched by it.
     const sky = module_.slice(module_.indexOf('function drawSky'), module_.indexOf('/* Motion.'));
     assert.doesNotMatch(sky, /\b(shown|target|shownKey|ended|anim)\s*=[^=]/);
@@ -216,8 +216,8 @@ test('Quick taps: the drawing follows the count from wherever it has got to, and
     assert.match(module_, /tween\(place\.counted, Math\.abs\(step\) === 1 \? 240 :/);
     assert.match(module_, /anim = \{ from: shown, to, t0: performance\.now\(\), ms \};/, 'a new tap starts from where the strand is, not from the last count');
     assert.match(app, /strand: strandFor\(c\.steps, c\.total\)/g);
-    // Laid out again when the words above change size, when fonts arrive, and just after opening (safe areas on first launch).
-    assert.match(module_, /watch = new ResizeObserver\(\(\) => relayout\(el\)\)/); assert.match(module_, /document\.fonts\?\.ready\.then\(\(\) => relayout\(el\)\)/); assert.match(module_, /settling = \[400, 1500\]\.map/);
+    // Laid out again when the words above change size or the safe areas change.
+    assert.match(module_, /watch = new ResizeObserver\(\(\) => relayout\(el\)\)/); assert.match(module_, /insetWatch\.observe\(insetProbe!, \{ box: 'border-box' \}\)/);
     assert.match(module_, /stage\.style\.removeProperty\('--night-min'\)/, 'a rotated or resized screen is measured afresh, so the stage never keeps growing');
     assert.equal((app.match(/strand: strandFor\(c\.steps, c\.total\)/g) ?? []).length, 2);
 });
@@ -252,4 +252,50 @@ test('The Night beads choices are named in all three languages, and the look can
     // On the other looks both counters offer it above the circle, where it shows without scrolling; only a tap changes the look.
     assert.equal((app.match(/\$\{nightOffer\(\)\}<\/div>\n\$\{(textCard|tapTextOutside)/g) ?? []).length, 2);
     assert.match(app, /function nightOffer\(\): string \{ return `<button class="range-chip night-offer" data-action="tasbih-theme" data-v="night">/);
+});
+
+test('Cold start: zero insets on an iOS portrait screen are not yet real; elsewhere zero can be the truth', () => {
+    const zero = { top: 0, right: 0, bottom: 0, left: 0 }, phone = { top: 62, right: 0, bottom: 34, left: 0 };
+    assert.equal(insetsProvisional(zero, true, 402, 874), true, 'iOS portrait always has a status-bar inset once the web view knows it');
+    assert.equal(insetsProvisional(phone, true, 402, 874), false);
+    assert.equal(insetsProvisional({ top: 20, right: 0, bottom: 0, left: 0 }, true, 375, 667), false, 'a home-button iPhone');
+    assert.equal(insetsProvisional({ top: 0, right: 62, bottom: 21, left: 62 }, true, 874, 402), false, 'landscape');
+    assert.equal(insetsProvisional(zero, true, 667, 375), false, 'a home-button iPhone in landscape really has none');
+    assert.equal(insetsProvisional(zero, false, 412, 915), false, 'Android and the browser');
+});
+
+test('Cold start: the stage waits, out of sight, for its fonts, real insets and a steady layout, then appears once', () => {
+    // No timed relayouts: the old 400 ms and 1500 ms corrections are gone; events drive the layout.
+    assert.doesNotMatch(module_, /settling|setTimeout\(\(\) => relayout/);
+    // Waiting draws neither the scene nor the strand, and runs no motion; only the loading mark.
+    assert.match(module_, /function drawSky\(\): void \{\n    if \(!frame \|\| !skyCanvas \|\| document\.hidden \|\| !ready\) return;/);
+    assert.match(module_, /if \(!ready\) \{ drawWaiting\(c\.getContext\('2d'\)!\); return; \}/);
+    assert.match(module_, /const runLoop = \(\) => \{ if \(!raf && ready && /);
+    // The gate: fonts for the very words shown, real insets, then the same geometry on two frames running.
+    assert.match(module_, /fs\.load\(`\$\{c\.fontStyle\} \$\{c\.fontWeight\} \$\{c\.fontSize\} \$\{c\.fontFamily\}`, n\.textContent/);
+    assert.match(module_, /if \(!fontsOk \|\| \(!gaveUp && insetsProvisional\(readInsets\(\), isIOS\(\), window\.innerWidth, window\.innerHeight\)\)\) return;/);
+    assert.match(module_, /if \(geometryKey\(\) === before \|\| frames >= 20\) reveal\(\); else checkReady\(frames \+ 1\);/);
+    assert.match(module_, /padding:env\(safe-area-inset-top,0px\) env\(safe-area-inset-right,0px\) env\(safe-area-inset-bottom,0px\) env\(safe-area-inset-left,0px\)/);
+    // Every geometry event goes through the gate while waiting.
+    assert.match(module_, /function relayout\(el: HTMLElement\): void \{ if \(stage !== el \|\| !frame\) return; if \(!ready\) \{ checkReady\(\); return; \}/);
+    assert.match(module_, /window\.addEventListener\('resize', \(\) => \{ if \(stage && frame\) relayout\(stage\); \}\);/);
+    // While waiting the words, buttons, tap surface and header are hidden (and so cannot be tapped); the stage says it is busy.
+    assert.match(css, /\.night-wait \.night-stage>:not\(\.night-canvases\),\.night-wait \.app-header\{visibility:hidden\}/);
+    assert.match(module_, /el\.setAttribute\('aria-busy', 'true'\)/);
+    assert.match(module_, /document\.documentElement\.classList\.remove\('night-wait'\);\n    if \(!stage\) return;\n    stage\.removeAttribute\('aria-busy'\);/);
+    assert.match(module_, /insetWatch\?\.disconnect\(\);\n    document\.documentElement\.classList\.remove\('night-wait'\);/, 'leaving the tasbih never leaves the app hidden');
+    // A safety net only, so a screen whose insets never look real still shows the tasbih.
+    assert.match(module_, /failsafe \?\?= setTimeout\(\(\) => \{ failsafe = null; gaveUp = true; fontsOk = true; if \(stage\) checkReady\(\); \}, 4000\);/);
+    // The appearance is a short fade, and none under Reduce Motion.
+    assert.match(module_, /if \(!reducedMotion\(\)\) for \(const n of \[\.\.\.stage\.children, document\.querySelector\('\.app-header'\)\]\) n\?\.animate/);
+    // And the prayer's picture is loaded and decoded first, so no bare page shows between the loading mark and the scene.
+    assert.match(module_, /if \(!gaveUp && !img\) return;/); assert.match(module_, /void img\.decode\(\)\.then\(done, done\); return;/);
+});
+
+test('The tap surface shows its focus ring to keyboard users only, and still receives focus after each count', () => {
+    assert.match(css, /\.night-tap:focus-visible\{outline:0\}\.kbd \.night-tap:focus-visible\{outline:2px solid var\(--gold-bright\);outline-offset:-6px\}/);
+    assert.match(app, /document\.addEventListener\('keydown', \(\) => \{ keyboardUse = true; document\.documentElement\.classList\.add\('kbd'\); \}, true\);/);
+    assert.match(app, /document\.addEventListener\('pointerdown', \(\) => \{ keyboardUse = false; document\.documentElement\.classList\.remove\('kbd'\); \}, true\);/);
+    assert.match(app, /document\.querySelector<HTMLElement>\(n === c\.total \? '\[data-action="tasbih-reset"\]' : `\[data-action="\$\{d\.action\}"\]`\)\?\.focus\(\);/);
+    assert.match(css, /\.night-more:focus-visible,\.night-motion:focus-visible\{outline:2px solid var\(--gold-bright\);outline-offset:2px\}/);
 });
