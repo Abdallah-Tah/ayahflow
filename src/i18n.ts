@@ -463,6 +463,7 @@ const STRINGS: Record<string, readonly [
     guidedTasbih: ['Tasbih after prayer', 'Tasbih après la prière', 'التسبيح بعد الصلاة'],
     guidedTasbihSub: ['Guided 33 · 33 · 33 + 1, saved for each prayer', 'Guidé 33 · 33 · 33 + 1, gardé pour chaque prière', 'تسبيح موجّه ٣٣ · ٣٣ · ٣٣ + ١ لكل صلاة'],
     tasbihComplete: ['Completed', 'Terminé', 'اكتمل'],
+    largeTextNote: ['Your device is set to large text. For larger Quran text, choose “Easy” above and use the size control.', 'Votre appareil utilise un grand texte. Pour un texte coranique plus grand, choisissez « Facile » ci-dessus et réglez la taille.', 'جهازك مضبوط على خط كبير. لتكبير نص القرآن اختر «ميسّرة» أعلاه واستعمل التحكم في الحجم.'],
     tasbihDoneAction: ['Done', 'Fermer', 'تم'],
     total: ['Total', 'Total', 'المجموع'],
     pausedNote: ['Paused. Your count is kept.', 'En pause. Votre compte est gardé.', 'متوقف مؤقتًا، وعدّك محفوظ.'],

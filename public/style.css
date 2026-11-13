@@ -474,6 +474,7 @@ body.reduced-motion dialog.r-sheet[open],body.reduced-motion .q-page.fitted{anim
  * setting honoured as well as the in-app one, focus by outline, a disabled control that says so by cursor too. */
 :root{--on-heart:#fdf8ec}
 html,body{overflow-x:clip;touch-action:manipulation}
+html{-webkit-text-size-adjust:var(--ts,100%);text-size-adjust:var(--ts,100%)}.bottom-nav,.night-stage,.r-bar{-webkit-text-size-adjust:var(--ts-tight,100%);text-size-adjust:var(--ts-tight,100%)}.r-surface,.night-ring{-webkit-text-size-adjust:100%;text-size-adjust:100%}.big-text .plan-card .section-title{white-space:normal}.big-text .salah-row,.big-text .tasbih-tiles{grid-template-columns:repeat(3,minmax(0,1fr))}
 /* No page zoom, as in a native app (double taps zoomed the reader and left it stuck): this, the viewport limits in index.html
  * and the locked scroll view in SceneDelegate.swift. Larger text comes from the app's text-size settings and iOS Zoom. */
 h1,h2{text-wrap:balance}

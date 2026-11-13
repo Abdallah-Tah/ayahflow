@@ -1,3 +1,4 @@
+import { watchTextSize, textScale, LARGE_TEXT } from './textsize.js';
 import { trailAfter, backFrom, trailAfterSystemBack, type Step } from './trail.js';
 import { SURAH_DATA, LESSONS, chapter, verse, audioUrl, ayahOfAudioUrl, QURAN_RECITERS, quranReciter, isQuranReciter, SURAH_RECITERS, surahAudioUrl, juzOf, pageOf, pageAyahs, PAGE_COUNT, JUZ_STARTS, QURAN_SOURCE, translation, TRANSLATION_SOURCE, type RuleId } from './data.js';
 import { COUNTERS, ROTATION, ROTATION_GROUPS, LIBRARY, LIBRARY_CATEGORIES, TASBIH_VARIANTS, counter, counterPosition, type DhikrCounter, type LibraryDhikr, MOMENTS, GENERAL_MOMENTS, PRAYER_SETS, entriesFor, quranPassages, sourceUrl, parseMomentUrl, currentMoment, momentUrl, type Moment, type AdhkarEntry, type HadithSource, type SmartEvent, type DayWindows } from './adhkar.js';
@@ -528,7 +529,7 @@ function tajweedSwitch(page: boolean): string {
 function openReaderSettings(): void {
     const d = sheetDialog('reader-settings'), layout = state.readingLayout, page = layout === 'page';
     const seg = (act: string, attr: string, items: [string, string][], current: string) => `<div class="r-seg" role="group">${items.map(([v, label]) => `<button data-action="${act}" data-${attr}="${v}" class="${current === v ? 'on' : ''}" aria-pressed="${current === v}">${label}</button>`).join('')}</div>`;
-    const size = `<div class="r-size"><button class="r-btn" data-action="reader-size" data-step="-1" aria-label="${t('smallerText')}" ${page || state.readerSize <= 0 ? 'disabled' : ''}><span lang="ar" class="r-aa small">أ</span></button><span class="r-size-bar" aria-hidden="true">${READER_SCALE.map((_, i) => `<i class="${i <= state.readerSize ? 'on' : ''}"></i>`).join('')}</span><button class="r-btn" data-action="reader-size" data-step="1" aria-label="${t('largerText')}" ${page || state.readerSize >= READER_SCALE.length - 1 ? 'disabled' : ''}><span lang="ar" class="r-aa">أ</span></button></div>${page ? `<p class="vs-fine">${t('pagesFitNote')}</p>` : ''}`;
+    const size = `<div class="r-size"><button class="r-btn" data-action="reader-size" data-step="-1" aria-label="${t('smallerText')}" ${page || state.readerSize <= 0 ? 'disabled' : ''}><span lang="ar" class="r-aa small">أ</span></button><span class="r-size-bar" aria-hidden="true">${READER_SCALE.map((_, i) => `<i class="${i <= state.readerSize ? 'on' : ''}"></i>`).join('')}</span><button class="r-btn" data-action="reader-size" data-step="1" aria-label="${t('largerText')}" ${page || state.readerSize >= READER_SCALE.length - 1 ? 'disabled' : ''}><span lang="ar" class="r-aa">أ</span></button></div>${page ? `<p class="vs-fine">${t('pagesFitNote')}</p>${textScale() >= LARGE_TEXT ? `<p class="vs-fine"><strong>${t('largeTextNote')}</strong></p>` : ''}` : ''}`;
     const tr = layout === 'cards' ? `<label class="r-switch"><span>${t('showTranslation')}<small>${escapeHtml(TRANSLATION_SOURCE.name)}</small></span><input type="checkbox" data-action="toggle-translation" ${state.worship.prefs.translation ? 'checked' : ''}></label>` : '';
     const s = chapter(readerSurah);
     const practice = [voiceAvailable && follow.status === 'off' && !page ? `<button class="vs-row" data-action="follow">${ic('mic', 18)}<span class="grow">${t('follow')}</span><span class="vs-sub">${t('experimental')}</span></button>` : '', s.count <= 15 ? `<button class="vs-row" data-action="recite-surah" data-surah="${s.id}">${ic('eye', 18)}<span class="grow">${t('reciteSurah')}</span></button>` : ''].join('');
@@ -3334,6 +3335,7 @@ window.addEventListener('ayahflow:back', () => void navigate('today'));
 window.addEventListener('popstate', () => { const target = location.hash.slice(1) as View; void navigate(Object.hasOwn(views, target) ? target : 'today', false); });
 async function boot(): Promise<void> { try {
     await initializeBridge();
+    watchTextSize();
     state = await loadState();
     if (state.tajweedColours) await loadTajweed().catch(() => undefined);
     readerSurah = state.readPosition.surah;
