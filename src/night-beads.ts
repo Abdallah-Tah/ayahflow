@@ -154,8 +154,8 @@ const METALS = {
 } as const satisfies Record<string, Metal>;
 /** Each design has its own colours: bead (centre to edge, with opacity), light through it, inner marks, metal and tassel. */
 const DESIGNS: Record<NightDesign, Design> = {
-    amber: { stops: [['#ffd27a', .88], ['#f79c2c', .66], ['#cc640f', .66], ['#5a2406', .86]], light: ['#ffd479', .8], rim: '#3f1a04', fx: 'amber', gloss: .8, metal: 'gold', tass: ['#8a6424', '#f2d68d', '#fff0c2'] },
-    crystal: { stops: [['#ffffff', .42], ['#e6f0f4', .16], ['#c7d8df', .14], ['#92a9b3', .46]], light: ['#ffffff', .22], rim: '#5e7680', fx: 'cracks', gloss: 1, metal: 'silver', tass: ['#7f8a90', '#e9eef0', '#ffffff'] },
+    amber: { stops: [['#ffd27a', .88], ['#f79c2c', .66], ['#cc640f', .66], ['#5a2406', .86]], light: ['#ffd479', .8], rim: '#3f1a04', fx: 'amber', gloss: .9, metal: 'gold', tass: ['#3a2406', '#a26f1c', '#ecca78'] },
+    crystal: { stops: [['#ffffff', .62], ['#e2eef3', .34], ['#b9cdd6', .36], ['#6b8590', .74]], light: ['#ffffff', .34], rim: '#3f565f', fx: 'cracks', gloss: 1, metal: 'silver', tass: ['#2c373d', '#8a9ba3', '#e4edf0'] },
     smoky: { stops: [['#d9cfc2', .55], ['#8a7a68', .42], ['#54483b', .5], ['#2a231c', .8]], light: ['#e8d8c0', .2], rim: '#1c1712', fx: 'wisps', gloss: .9, metal: 'bronze', tass: ['#4f3f2c', '#b9a079', '#dcc8a3'] },
     rose: { stops: [['#ffe9ee', .75], ['#f4bccb', .48], ['#d88ea4', .46], ['#9c5a70', .7]], light: ['#fff0f3', .3], rim: '#7c4258', fx: 'cloud', gloss: .9, metal: 'rose', tass: ['#a4687c', '#f6cfd9', '#ffeef2'] },
     emerald: { stops: [['#6cc493', .98], ['#17683f', .98], ['#0a3f27', .99], ['#021710', 1]], light: ['#7fd9a6', .3], rim: '#010f0a', fx: 'cloud', gloss: 1, metal: 'gold', tass: ['#082c1d', '#1d6646', '#4f9c74'] },
@@ -163,7 +163,7 @@ const DESIGNS: Record<NightDesign, Design> = {
     pearl: { stops: [['#fffef8', 1], ['#f1eadc', 1], ['#d4cab6', 1], ['#958b79', 1]], light: ['#ffffff', .25], rim: '#6f6656', fx: 'lustre', gloss: .75, metal: 'champagne', tass: ['#a89a78', '#f5ecd2', '#fffbe9'] },
     turquoise: { stops: [['#c0f3ea', 1], ['#4cbcae', 1], ['#23887f', 1], ['#0d4844', 1]], light: ['#b7f5ea', .25], rim: '#07302d', fx: 'matrix', gloss: .55, metal: 'silver', tass: ['#14605a', '#6fd6c8', '#c5f4ec'] },
     olive: { stops: [['#dcbf94', 1], ['#a97e4e', 1], ['#70492a', 1], ['#35200d', 1]], light: ['#f0d4a4', .12], rim: '#23140a', fx: 'grain', gloss: .8, metal: 'bronze', tass: ['#54391f', '#c29c66', '#e6cb9c'] },
-    ebony: { stops: [['#716a63', 1], ['#35302d', 1], ['#1a1816', 1], ['#050404', 1]], light: ['#a39a8e', .07], rim: '#000000', fx: 'ebony', gloss: .7, metal: 'silver', tass: ['#141312', '#5a5550', '#9b948c'] }
+    ebony: { stops: [['#8a8178', 1], ['#3b3531', 1], ['#1a1816', 1], ['#050404', 1]], light: ['#a39a8e', .1], rim: '#000000', fx: 'ebony', gloss: .85, metal: 'silver', tass: ['#070606', '#39342f', '#8b8379'] }
 };
 /** Local x runs along the cord; step is the distance between beads, so each shape sits tight against its collars. */
 interface Shape { sx: number; sy: number; step: number; path: 'circle' | 'barrel' | 'facets'; ridges?: boolean }
