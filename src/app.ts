@@ -1,3 +1,4 @@
+import { trailAfter, backFrom, trailAfterSystemBack, type Step } from './trail.js';
 import { SURAH_DATA, LESSONS, chapter, verse, audioUrl, ayahOfAudioUrl, QURAN_RECITERS, quranReciter, isQuranReciter, SURAH_RECITERS, surahAudioUrl, juzOf, pageOf, pageAyahs, PAGE_COUNT, JUZ_STARTS, QURAN_SOURCE, translation, TRANSLATION_SOURCE, type RuleId } from './data.js';
 import { COUNTERS, ROTATION, ROTATION_GROUPS, LIBRARY, LIBRARY_CATEGORIES, TASBIH_VARIANTS, counter, counterPosition, type DhikrCounter, type LibraryDhikr, MOMENTS, GENERAL_MOMENTS, PRAYER_SETS, entriesFor, quranPassages, sourceUrl, parseMomentUrl, currentMoment, momentUrl, type Moment, type AdhkarEntry, type HadithSource, type SmartEvent, type DayWindows } from './adhkar.js';
 import { nativeConfig, autoStatus, backgroundBlocked, timedReminders, windowsFor, sleepWindow, momentDone, momentPreview, mergeDetections, prayerPlace, nextPrayer, athanSchedule, widgetData, timesFor, prayerDayView, suggestedMethod, ayahOfDay, ayahRef, istighfarReminders, rotationReminders, rotationMax, beforeSchedule, athanHomeOnly, TEST_BEFORE_ID, TEST_ATHAN_ID, type TestNotification, type SmartStatus, type WidgetDaily, type AlarmStatus } from './smart.js';
@@ -28,9 +29,12 @@ import { dragIntent, mountLeaf, releaseCompletes, type Leaf } from './page-curl.
 import { pageBody, easyBody, readerTitle, readingStyles, quranFontChooser, pageFor, clampPage, toEndOfJuz, pageRunHead, pageRunFoot } from './mushaf.js';
 import { slotOf, slotRange, ayahOfMoment, upcomingMoments, RECITATIONS, recitation, daySummary, salahStreak, salahWeek, salahInsights, anyTasbihDone, salahReminders, salahDay } from './worship.js';
 import { voiceManifest, startFollowing, stopFollowing, releaseFollowing, followingActive, type FollowEvent } from './voice.js';
+type PrayerTab = 'today' | 'history' | 'times' | 'qibla';
 type View = 'today' | 'practice' | 'quran' | 'reader' | 'session' | 'result' | 'tajweed' | 'lesson' | 'recite' | 'progress' | 'settings' | 'adhkar' | 'moment' | 'reminders' | 'prayer' | 'counter' | 'rotation' | 'tasbih' | 'verses' | 'recitations' | 'review' | 'wake' | 'khatm' | 'names' | 'hifz' | 'occasions' | 'eid' | 'zakat' | 'hadith';
 let state: AppState = initialState();
 let view: View = 'today';
+/** Where the user has been, so Back returns there (see trail.ts). `goingBack` marks a move that is itself a Back. */
+let trail: Step<View, PrayerTab>[] = [], goingBack = false;
 let selectedOption: string | null = null;
 let revealed = false;
 let readerSurah = 112;
@@ -1169,7 +1173,7 @@ function dailyPulse(): string {
 let ayahPin: { slot: number; until: number } | null = null;
 /** An ayah next to the ayah of the moment, opened with the previous/next buttons (never crosses a surah boundary). */
 let ayahBrowse: { surah: number; ayah: number } | null = null;
-let prayerTab: 'today' | 'history' | 'times' | 'qibla' = 'today';
+let prayerTab: PrayerTab = 'today';
 let historyMonth = 0;
 let historyDay: string | null = null;
 let tasbihPrayer: PrayerName = 'fajr';
@@ -1889,7 +1893,7 @@ let drawnView: View | null = null;
 function render(): void { const same = drawnView === view; drawnView = view; applyTheme(); document.documentElement.lang = state.locale; document.documentElement.dir = state.locale === 'ar' ? 'rtl' : 'ltr'; document.body.classList.toggle('reduced-motion', state.reducedMotion); document.body.classList.toggle('audio-playing', audioState === 'playing'); const reading = view === 'reader'; document.body.classList.toggle('reading', reading); const was = reading ? root.querySelector<HTMLElement>('.r-page .r-surface') : null, kept = was ? { page: Number(was.querySelector<HTMLElement>('.q-page')?.dataset.page), top: was.scrollTop } : null; root.innerHTML = `<div class="app-shell${reading ? ' reading-shell' : ''}">${reading ? '' : header()}${isTemporary() ? `<div class="temporary-banner">${ic('info', 13)} ${t('temporary')}</div>` : ''}<main class="main ${view === 'session' ? 'focus-screen' : ''} ${reading ? 'reader-main' : ''} ${same ? 'still' : ''}" id="main" tabindex="-1">${views[view]()}</main>${reading ? '' : nav()}<div class="sticky-audio" id="audio-banner" ${audioState === 'stopped' ? 'hidden' : ''}><span class="gold">${ic('wave', 20)}</span><div class="grow"><strong class="small">${bannerTitle()}</strong><p>${bannerSub()}</p></div><button class="icon-button" data-action="stop-audio" aria-label="${t('stopAudio')}">${ic('stop', 18)}</button></div>${followBar()}</div>`; if (view === 'reader') { applyFollow(); if (state.readingLayout === 'page' && !mushafOpen) { fitPage(); const sf = root.querySelector<HTMLElement>('.r-page .r-surface'); if (sf && kept?.page === readerPage) keepReaderTop(sf, kept.top); void document.fonts?.ready.then(() => fitPage()); } roveVerses(); } surfaceWatch?.disconnect(); const fitOn = view === 'reader' && state.readingLayout === 'page' && !mushafOpen ? root.querySelector<HTMLElement>('.r-page .r-surface') : null; if (fitOn) surfaceWatch?.observe(fitOn); if (leaf) { if (swipeOn) cancelDrag(); leaf?.adopt(view === 'reader' && state.readingLayout === 'page' && !mushafOpen ? root.querySelector<HTMLElement>('.r-page .r-surface') : null); } if (view === 'eid') void cardPreview(); const nightEl = root.querySelector<HTMLElement>('#night-stage'), nightNext = nightFrame; nightFrame = null; document.body.classList.toggle('night-view', !!nightEl); if (nightEl && nightNext) mountNightBeads(nightEl, nightNext); else unmountNightBeads(); syncCompass(); showReciting(false); }
 async function navigate(target: View, updateHistory = true): Promise<void> { if (!Object.hasOwn(views, target))
     target = 'today'; if (recordingActive())
-    await finishRecording(); if (followingActive() || target !== 'reader') { await stopFollowing(); followOff(); } if (target !== 'reader') releaseFollowing(); stopAudio(); view = target; if (updateHistory && location.href !== 'about:blank' && location.hash !== `#${target}`)
+    await finishRecording(); if (followingActive() || target !== 'reader') { await stopFollowing(); followOff(); } if (target !== 'reader') releaseFollowing(); stopAudio(); if (!goingBack) trail = updateHistory ? trailAfter(trail, { view, tab: prayerTab }, target) : trailAfterSystemBack(trail, target); view = target; if (updateHistory && location.href !== 'about:blank' && location.hash !== `#${target}`)
     history.pushState(null, '', `#${target}`); if (target !== 'counter') void flushCounts(); if (target !== 'tasbih') void flushTasbih(); if (target === 'reader') void commit(noteQuranOpen(state, readerSurah, Date.now())).catch(() => { }); if (target !== 'today') { ayahBrowse = null; ayahPin = null; } render(); if (target === 'reminders') void syncSmart().then(() => { if (view === 'reminders') { const y = window.scrollY; render(); window.scrollTo(0, y); } }); window.scrollTo(0, 0); document.querySelector<HTMLElement>('#main')?.focus({ preventScroll: true }); }
 async function launch(mode: Mode | 'mixed', kind: 'daily' | 'practice' = 'practice', only?: QueueItem[]): Promise<void> { if (state.session) {
     await navigate('session');
@@ -1945,9 +1949,16 @@ async function handleAction(el: HTMLElement): Promise<void> {
         case 'nav':
             await navigate(d.view as View);
             break;
-        case 'back':
-            await navigate(view === 'reader' || view === 'verses' || view === 'recitations' || view === 'practice' || view === 'review' || view === 'khatm' || view === 'hifz' ? 'quran' : view === 'lesson' ? 'tajweed' : view === 'settings' || view === 'occasions' ? 'today' : view === 'eid' || view === 'zakat' ? 'occasions' : view === 'moment' || view === 'reminders' || view === 'counter' || view === 'rotation' || view === 'names' || view === 'hadith' ? 'adhkar' : view === 'tasbih' || view === 'wake' ? 'prayer' : 'practice');
+        case 'back': {
+            // Back to where the user came from, with the Prayers tab it showed; a screen opened directly goes to its parent.
+            const parent: View = view === 'reader' || view === 'verses' || view === 'recitations' || view === 'practice' || view === 'review' || view === 'khatm' || view === 'hifz' ? 'quran' : view === 'lesson' ? 'tajweed' : view === 'settings' || view === 'occasions' ? 'today' : view === 'eid' || view === 'zakat' ? 'occasions' : view === 'moment' || view === 'reminders' || view === 'counter' || view === 'rotation' || view === 'names' || view === 'hadith' ? 'adhkar' : view === 'tasbih' || view === 'wake' ? 'prayer' : 'practice';
+            const step = backFrom(trail, view);
+            trail = step.trail;
+            if (step.to?.view === 'prayer') prayerTab = step.to.tab; else if (!step.to && parent === 'prayer') prayerTab = 'today';
+            goingBack = true;
+            try { await navigate(step.to?.view ?? parent); } finally { goingBack = false; }
             break;
+        }
         case 'daily':
             await launch('mixed', 'daily');
             break;
