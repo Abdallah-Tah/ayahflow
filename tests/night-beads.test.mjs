@@ -299,3 +299,25 @@ test('The tap surface shows its focus ring to keyboard users only, and still rec
     assert.match(app, /document\.querySelector<HTMLElement>\(n === c\.total \? '\[data-action="tasbih-reset"\]' : `\[data-action="\$\{d\.action\}"\]`\)\?\.focus\(\);/);
     assert.match(css, /\.night-more:focus-visible,\.night-motion:focus-visible\{outline:2px solid var\(--gold-bright\);outline-offset:2px\}/);
 });
+
+test('Completion: only the whole variant finishes the session; the counter says Completed with the total, and offers Done', () => {
+    const i18n = read('../src/i18n.ts');
+    // The strand of the tahlil variant ends at 99, its session at 100: the end of the beads is not the end of the tasbih.
+    const tahlil = TASBIH_VARIANTS.map(counter).find(c => c.steps.length === 4);
+    assert.equal(strandFor(tahlil.steps, tahlil.total).beads, 99); assert.equal(tahlil.total, 100);
+    assert.deepEqual(placeOf(99, strandFor(tahlil.steps, tahlil.total)), { counted: 99, ended: false });
+    assert.match(app, /n = tasbihCount\(tasbihDay, tasbihPrayer, id\), done = n >= c\.total;/, 'finished means the variant total, never the bead count');
+    for (const v of TASBIH_VARIANTS) { const c = counter(v); assert.equal(c.steps.reduce((a, x) => a + x.count, 0), c.total, `${v}: the total is exactly its sourced steps`); }
+    // The main counter: a check, "Completed" and the session total, not "1 of 1".
+    assert.match(app, /\$\{o\.completed \? `<span class="night-num done"><span class="gold">\$\{ic\('check', 26\)\}<\/span><b>\$\{t\('tasbihComplete'\)\}<\/b><small>\$\{t\('total'\)\} \$\{num\(o\.total\)\}<\/small>/);
+    assert.match(app, /completed: done, pill: done \?/);
+    assert.match(i18n, /tasbihComplete: \['Completed', 'Terminé', 'اكتمل'\]/); assert.match(i18n, /tasbihDoneAction: \['Done', 'Fermer', 'تم'\]/);
+    // The final sourced dhikr stays on the card: the stage still gets the last step's text.
+    assert.match(app, /const pos = counterPosition\(c, Math\.min\(n, c\.total - 1\)\), step = c\.steps\[pos\.step\]!/);
+    // Done goes back to where the user came from (the Back action), in the stage and in the classic looks.
+    assert.match(app, /done \? actionButton\('back', `\$\{ic\('check', 16\)\} \$\{t\('tasbihDoneAction'\)\}`, 'night-more night-done'\)/);
+    assert.match(app, /done \? `<p>\$\{actionButton\('back', `\$\{ic\('check', 16\)\} \$\{t\('tasbihDoneAction'\)\}`, 'button primary'\)\}<\/p>` : ''/);
+    // Resetting always asks first; nothing is counted, confirmed or marked prayed by finishing.
+    assert.match(app, /case 'tasbih-reset': \{\s+if \(!\(await confirmAction\(t\('resetTasbihConfirm'\)/);
+    assert.match(css, /\.night-ring \.night-num\.done b\{font-size:19px/);
+});
