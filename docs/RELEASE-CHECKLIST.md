@@ -10,7 +10,7 @@ not been signed for distribution on either platform, has never run on Android, a
 | Candidate code commit | `9a259bd` on `feature/mushaf-reader-accuracy` (version 1.0, build 1 on both platforms) |
 | Documentation commit | the commit that adds this summary (documents and evidence only; no shipped code after `9a259bd`) |
 | Tests | `npm run typecheck` clean; `npm test` 386/386; `npm run build` succeeds — all at `9a259bd` |
-| On the owner's iPhone | `9a259bd`, development-signed Debug build, installed in place 2026-11-13 on the owner's approval (backup `iphone-backup-20261113-172238` verified first; saved-state file byte-identical after install, schema v30). Reinstalled 2026-11-16 (same sources, new 7-day development profile expiring 2026-11-23; backup `iphone-backup-20261116-224855` verified first; saved state byte-identical after install). Not yet tested on the phone. Before that: `831093d` |
+| On the owner's iPhone | `9a259bd`, development-signed Debug build, installed in place 2026-11-13 on the owner's approval (backup `iphone-backup-20261113-172238` verified first; saved-state file byte-identical after install, schema v30). Reinstalled 2026-11-16 and again 2026-11-23 (same sources each time; the free team's development profile lasts 7 days, current one expires 2026-11-30; backups `iphone-backup-20261116-224855` and `iphone-backup-20261123-054448` verified first; saved state byte-identical after each install). Not yet tested on the phone. Before that: `831093d` |
 | Pushed / merged / uploaded | Nothing |
 
 ### Build artifacts from `9a259bd` (what each one is, and is not)
