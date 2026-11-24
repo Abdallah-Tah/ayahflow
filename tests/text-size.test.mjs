@@ -29,8 +29,8 @@ test('It is read from the system, live, and only where the page can see it', () 
 
 test('All interface text scales; tight places are capped; the Quran page keeps its own sizing', () => {
     assert.match(css, /html\{-webkit-text-size-adjust:var\(--ts,100%\);text-size-adjust:var\(--ts,100%\)\}/);
-    assert.match(css, /\.bottom-nav,\.night-stage,\.r-bar\{-webkit-text-size-adjust:var\(--ts-tight,100%\);text-size-adjust:var\(--ts-tight,100%\)\}/);
-    assert.match(css, /\.r-surface,\.night-ring\{-webkit-text-size-adjust:100%;text-size-adjust:100%\}/, 'the reader is sized by its own control and the page fit; the tasbih count sits inside a drawn arch');
+    assert.match(css, /\.bottom-nav,\.tasbih-stage,\.r-bar\{-webkit-text-size-adjust:var\(--ts-tight,100%\);text-size-adjust:var\(--ts-tight,100%\)\}/);
+    assert.match(css, /\.r-surface,\.tasbih-num\{-webkit-text-size-adjust:100%;text-size-adjust:100%\}/, 'the reader is sized by its own control and the page fit; the tasbih count is a display figure already');
     assert.match(css, /\.big-text \.plan-card \.section-title\{white-space:normal\}\.big-text \.salah-row,\.big-text \.tasbih-tiles\{grid-template-columns:repeat\(3,minmax\(0,1fr\)\)\}/, 'headings wrap and the five prayer chips go to rows of three rather than truncating'); assert.match(mod, /classList\.toggle\('big-text', next\.text >= 1\.15\)/);
     // The reader's own large-text mode is unchanged (seven steps, to 1.8×), and the page layout says where to find it.
     assert.match(read('src/engine.ts'), /READER_SCALE = \[0\.85, 0\.95, 1\.05, 1\.2, 1\.35, 1\.55, 1\.8\]/);

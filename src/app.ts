@@ -9,8 +9,9 @@ import { eidText, eidSections, currentEid, type EidKind } from './eid.js';
 import { zakatFigures, parseAmount, GOLD_NISAB_G, SILVER_NISAB_G } from './zakat.js';
 import { drawCard, CARD_TEXTS, CARD_STYLES, NOTE_MAX as CARD_NOTE_MAX, type CardText, type CardStyle } from './cards.js';
 import type { EidId } from './eid-data.js';
-import { mountNightBeads, unmountNightBeads, phoneticFor, autoSkyAt, stepChoice, strandFor, placeOf, type NightFrame, type SkyName, type Strand } from './night-beads.js';
-import { NIGHT_DESIGNS, NIGHT_SHAPES, NIGHT_SKIES, QURAN_FONT_IDS, OFFERED_QURAN_FONTS, shownQuranFont, HIJRI_OFFSETS, OCCASION_REMINDERS, TASBIH_THEMES, type TasbihTheme, stageCounts, REVIEW_STAGES, setHighlight, setNote, reviewHighlight, highlightReviewQueue, HIGHLIGHT_COLORS, NOTE_MAX, READER_SCALE, FAJR_OFFSETS, FAJR_SNOOZES, FAJR_SNOOZE_MINUTES, type HighlightColor } from './engine.js';
+import { mountTasbih, unmountTasbih, phoneticFor, beadSwatch, strandFor, type TasbihFrame } from './tasbih.js';
+import { playBead } from './bead-sound.js';
+import { TASBIH_BEADS, type TasbihBeads, QURAN_FONT_IDS, OFFERED_QURAN_FONTS, shownQuranFont, HIJRI_OFFSETS, OCCASION_REMINDERS, stageCounts, REVIEW_STAGES, setHighlight, setNote, reviewHighlight, highlightReviewQueue, HIGHLIGHT_COLORS, NOTE_MAX, READER_SCALE, FAJR_OFFSETS, FAJR_SNOOZES, FAJR_SNOOZE_MINUTES, type HighlightColor } from './engine.js';
 import { backup, comparable, initialState, validateState, dayKey, streak, planSession, questionFor, applyAnswer, dueItems, weakItems, completedAccuracy, retention, locateGuess, identicalAyahs, ayahWords, recitedWordIndices, surahRecallQueue, sessionRecap, exportable, completeDhikr, completedToday, setCount, countOn, addCounter, removeCounter, setSalah, salahStatus, setTasbih, tasbihOn, toggleFavorite, markRecent, setTarget, noteQuranOpen, lifetimeCount, CHECK_IN_AFTER, BEFORE_MINUTES, type SalahStatus, MAX_CUSTOM_COUNTERS, ROTATION_INTERVALS, MAX_COUNT, type CustomCounter, PRAYER_METHODS, PRAYERS, type PrayerName, type PlaceKind, type PrayerMethod, type AppState, type Mode, type Locale, type Theme, type ArabicSize, type ReadingLayout, type QueueItem, type Session, type Question, type HifzSession } from './engine.js';
 import { tr, formatNumber, beforeCopy } from './i18n.js';
 import { icon, archArt, ayahMarker, medallion, starEmblem } from './icons.js';
@@ -57,11 +58,8 @@ let addingCounter = false;
 /** Taps not yet saved (saved together shortly after the last tap); `at` fixes the day they belong to. */
 const pendingCounts: Record<string, { n: number; at: number }> = {};
 let countTimer: ReturnType<typeof setTimeout> | null = null;
-/** Last drawn heart level, so a tap can animate the red rising from there. */
-let heartShown: { id: string; p: number } | null = null;
-let heartBeat = false;
-/** What the Night beads stage should draw once the page is in place; set while a view renders. */
-let nightFrame: NightFrame | null = null;
+/** What the tasbih should draw once the page is in place; set while a view renders. */
+let tasbihFrame: TasbihFrame | null = null;
 /** Remaining taps per dhikr on screen; a count is not evidence until the user completes it. */
 const counters: Record<string, number> = {};
 let smartStatus: SmartStatus | null = null;
@@ -1016,11 +1014,6 @@ function counterDefs(): CounterDef[] {
         ...LIBRARY.map(l => { const total = goal[l.id] ?? l.target; return { id: l.id, name: l.title[state.locale], steps: [{ text: l.text, count: total }], total, builtIn: null, library: l, custom: null, kind: l.targetKind, sourced: l.target }; }),
         ...state.myCounters.map(m => ({ id: m.id, name: m.title || m.text, steps: [{ text: m.text, count: m.target }], total: m.target, builtIn: null, library: null, custom: m, kind: 'own' as const, sourced: m.target }))];
 }
-/** Dhikr text longer than this leaves the counter circle for a card above it (checked at 320 and 375 pt). */
-const TAP_TEXT_MAX = 60;
-const tapTextOutside = (text: string) => text.length > TAP_TEXT_MAX;
-/** Size class for text inside the circle: two or three lines must stay inside the bead ring at 320 pt. */
-const tapSize = (text: string) => text.length > 40 ? 'long' : text.length > 24 ? 'mid' : '';
 const counterDef = (id: string): CounterDef => counterDefs().find(c => c.id === id) ?? counterDefs()[0]!;
 const target = (c: { atLeast?: boolean; total: number }) => c.atLeast ? `${num(c.total)}+` : num(c.total);
 /** Saves pending taps. A failed save keeps them pending (and says so) rather than showing them as saved. */
@@ -1041,75 +1034,28 @@ function counterTile(c: CounterDef): string {
     const n = count(c.id), done = !c.perPrayer && n >= c.total;
     return `<button class="moment-tile ${done ? 'finished' : ''}" data-action="counter" data-counter="${c.id}"><span class="gold">${ic('tasbih', 22)}</span><span class="moment-name" dir="auto">${escapeHtml(c.name)}</span>${c.custom ? `<span class="tiny gold">${t('addedByYou')}</span>` : ''}<span class="tiny muted">${c.perPrayer ? `${num(Math.floor(n / c.total))} ${t('rounds')}` : `${num(n)} / ${target(c)}`}</span></button>`;
 }
-/** A ring of tasbih beads: one per count up to 33; longer targets fill the same beads proportionally. */
-/** The beads around the counter, in the chosen look: the ring of dots, beads on a thread with an imam bead at the top,
- * or none (the ring alone). Only the drawing changes; no look adds motion. */
-function beads(done: number, total: number, theme: TasbihTheme = 'ring'): string {
-    if (theme === 'plain') return '';
-    const n = Math.min(total, 33), on = total <= 33 ? done : Math.floor(done / total * n), thread = theme === 'thread';
-    const step = (thread ? 340 : 360) / Math.max(n - (thread ? 1 : 0), 1), start = thread ? -80 : -90, r = thread ? (n > 20 ? 5.6 : 7.2) : n > 20 ? 5 : 6.5;
-    const dots = Array.from({ length: n }, (_, i) => { const a = (start + i * step) * Math.PI / 180; return `<circle class="bead ${i < on ? 'on' : i === on ? 'current' : ''}" cx="${(100 + 88 * Math.cos(a)).toFixed(2)}" cy="${(100 + 88 * Math.sin(a)).toFixed(2)}" r="${r}"/>`; }).join('');
-    return `<svg class="beads ${theme}" viewBox="0 0 200 200" aria-hidden="true">${thread ? '<circle class="thread" cx="100" cy="100" r="88"/><path class="imam" d="M100 4 l6 8 -6 8 -6 -8Z"/>' : ''}${dots}</svg>`;
+/** Dhikr text longer than this is set across the stage, above the strand, instead of beside the count. */
+const LONG_DHIKR = 40;
+interface StageOptions { action: string; disabled?: boolean; key: string; count: number; steps: readonly { count: number }[]; total: number; label: string; name: string; nameTarget: string; text: string; custom: boolean; shown: number; of: number; stepsDone: number; status: string; inAll: string; end?: string; foot: string; celebrate: boolean; completed?: boolean }
+/** The tasbih: a strand of beads beside the dhikr and its count, the whole stage one tap target. The stage holds a real
+ * button, so keyboards and screen readers count too. */
+function tasbihStage(o: StageOptions): string {
+    const p = state.worship.prefs, strand = strandFor(o.steps, o.total), long = o.text.length > LONG_DHIKR, phonetic = p.phonetic && !o.custom ? phoneticFor(o.text) : null;
+    tasbihFrame = { key: o.key, count: o.count, strand, beads: p.beads, still: state.reducedMotion };
+    const words = o.custom ? `<p class="tasbih-text" dir="auto">${escapeHtml(o.text)}</p>` : `<p class="arabic tasbih-text ${o.text.length > 120 ? 'xlong' : ''}" lang="ar" dir="rtl">${escapeHtml(o.text)}</p>`;
+    const steps = o.steps.length > 1 ? `<span class="tasbih-steps" aria-hidden="true">${o.steps.map((_, i) => `<i class="${i < o.stepsDone ? 'on' : ''}"></i>`).join('')}</span>` : '';
+    const fb = (k: 'sounds' | 'haptics', label: string) => `<button class="tasbih-switch" data-action="tap-feedback" data-k="${k}" aria-pressed="${p[k]}"><i aria-hidden="true"></i>${label}</button>`;
+    return `<section class="tasbih-stage ${long ? 'long' : ''} ${o.celebrate ? 'celebrate' : ''}" id="tasbih-stage"><button class="tasbih-tap" data-action="${o.action}" ${o.disabled ? 'disabled' : ''} aria-label="${o.label}"></button>
+<div class="tasbih-top"><button class="tasbih-link" data-action="tasbih-goto" data-to="tasbih-beads">${t('beads_' + p.beads)} · ${num(strand.beads)} ${t('beadsWord')} <span aria-hidden="true">⌄</span></button>${o.end ?? ''}</div>
+${long ? words : ''}<div class="tasbih-row"><div class="tasbih-cord"></div><div class="tasbih-words">${long ? '' : words}${phonetic ? `<p class="tasbih-phonetic" lang="en" dir="ltr">${escapeHtml(phonetic)}</p>` : ''}<h1><button class="tasbih-link" data-action="tasbih-goto" data-to="${o.nameTarget}"><span dir="auto">${escapeHtml(o.name)}</span> <span aria-hidden="true">⌄</span></button></h1>
+${o.completed ? `<span class="tasbih-done gold">${ic('check', 34)}</span><strong class="tasbih-of">${t('tasbihComplete')}</strong>` : `<b class="tasbih-num">${num(o.shown)}</b><span class="tasbih-of">${t('of')} ${num(o.of)}</span>`}${steps}<span class="tasbih-all" aria-live="polite">${o.inAll}</span><span class="tasbih-status">${o.status}</span></div></div>
+<div class="tasbih-foot"><div>${fb('sounds', t('tapSound'))}${fb('haptics', t('haptics'))}</div><div>${o.foot}</div></div></section>`;
 }
-/** Istighfar heart (an anatomical heart drawn for AyahFlow): charcoal, filling with red from the bottom as the count
- * nears the target. A visual only, not a measure of anything. */
-function heart(id: string, p: number): string {
-    const level = (q: number) => 100 * Math.max(0, Math.min(1, q)), h = level(p);
-    const from = heartShown?.id === id && !state.reducedMotion ? level(heartShown.p) : h, beat = heartBeat && !state.reducedMotion;
-    heartShown = { id, p }; heartBeat = false;
-    const rise = from !== h ? `<animate attributeName="y" from="${(100 - from).toFixed(2)}" to="${(100 - h).toFixed(2)}" dur=".45s" calcMode="spline" keySplines=".2 .8 .2 1" fill="freeze"/><animate attributeName="height" from="${from.toFixed(2)}" to="${h.toFixed(2)}" dur=".45s" calcMode="spline" keySplines=".2 .8 .2 1" fill="freeze"/>` : '';
-    return `<svg class="heart ${p >= 1 ? 'full' : ''} ${beat ? 'beat' : ''}" viewBox="0 0 100 100" aria-hidden="true"><defs><clipPath id="heart-fill"><rect x="0" y="${(100 - h).toFixed(2)}" width="100" height="${h.toFixed(2)}">${rise}</rect></clipPath></defs><g>${heartArt(HEART_DARK)}</g><g clip-path="url(#heart-fill)">${heartArt(HEART_RED)}</g></svg>`;
-}
-type HeartPalette = { body: string; shade: string; vessel: string; aorta: string; pulmonary: string; vein: string; shine: string };
-const HEART_DARK: HeartPalette = { body: '#2d2725', shade: '#221d1b', vessel: '#3b3330', aorta: '#3a3230', pulmonary: '#453c38', vein: '#463d39', shine: '#564b46' };
-const HEART_RED: HeartPalette = { body: '#be1b33', shade: '#9c0820', vessel: '#d8465f', aorta: '#e95b70', pulmonary: '#f2a8b6', vein: '#f3afbd', shine: '#fad6de' };
-function heartArt(c: HeartPalette): string {
-    return `<path d="M25 37V14a5 5 0 0 1 10 0v26Z" fill="${c.vein}"/><path d="M28 15v17" stroke="${c.shine}" stroke-width="2.4" stroke-linecap="round" fill="none"/>
-<path d="M46 14 41 6M54 12l1-8M62 15l5-7" stroke="${c.aorta}" stroke-width="6" stroke-linecap="round"/><path d="M46 14 41 6M54 12l1-8M62 15l5-7" stroke="${c.pulmonary}" stroke-width="2" stroke-linecap="round" opacity=".7"/>
-<path d="M17 52c-4 14 0 28 12 37 13 9 31 10 42 4 6-4 9-13 9-25 0-12-3-22-9-27-12-9-38-8-54 11Z" fill="${c.shade}"/>
-<path d="M27 49c-1 12 3 25 13 32 11 7 25 9 34 6 5-5 6-12 6-19 0-12-3-22-9-27-12-8-30-6-44 8Z" fill="${c.body}"/>
-<path d="M34 41c-3-11 2-24 14-28 11-4 22 1 25 10 2 6 0 12-5 16-6 6-17 8-34 2Z" fill="${c.aorta}"/><path d="M38 33c1-8 7-14 15-15" stroke="${c.shine}" stroke-width="2.4" stroke-linecap="round" fill="none" opacity=".75"/>
-<path d="M50 33c0-8 7-13 15-12 7 1 11 7 10 14l9-2c3-1 4 3 1 4l-10 3 9 1c3 0 3 4 0 4l-10-1c-1 5-4 9-9 10-8 2-14-2-15-8-1-4 2-7 0-13Z" fill="${c.pulmonary}"/><path d="M63 25c4 0 7 3 7 7" stroke="${c.shine}" stroke-width="2.2" stroke-linecap="round" fill="none"/>
-<path d="M35 45c1 4-1 7-4 10-5 5-8 10-8 18M31 55c3 1 5 0 7-2M27 64c3 0 6 2 7 5M23 72c3 2 5 6 4 10" stroke="${c.vessel}" stroke-width="2.2" stroke-linecap="round" fill="none"/>
-<path d="M60 52c4-1 7 1 9-2 2-2 4-3 6-1M61 52c0 6 4 10 3 16-1 5-5 8-6 13M62 61c-3 1-5 4-5 7M64 68c3 1 5 4 6 7M60 79c3 1 6 0 8 3" stroke="${c.vessel}" stroke-width="2.2" stroke-linecap="round" fill="none"/>`;
-}
-/** Night beads, the full-screen look: the sky, the strand and the whole stage as one tap target. The stage holds a real
- * button so keyboards and screen readers count as they do on the other looks. */
-function nightStage(o: { action: string; disabled?: boolean; key: string; count: number; total: number; strand: Strand; label: string; pill: string; today: string; title: string; titleEnd?: string; text: string; custom: boolean; heart: string; shown: number; of: number; percent: number; foot: string; celebrate: boolean; completed?: boolean }): string {
-    const p = state.worship.prefs.nightBeads, fixed = p.sky === 'auto' ? null : p.sky as SkyName;
-    nightFrame = { key: o.key, count: o.count, total: o.total, progress: Math.max(0, Math.min(1, o.percent / 100)), strand: o.strand, design: p.design, shape: p.shape, still: state.reducedMotion, skyNow: () => fixed ?? autoSkyAt(Date.now(), timesFor(state, new Date())) };
-    const size = o.text.length > 120 ? 'xlong' : o.text.length > 24 ? 'long' : '', phonetic = p.phonetic && !o.custom ? phoneticFor(o.text) : null;
-    const words = o.custom ? `<p class="night-text ${size}" dir="auto">${escapeHtml(o.text)}</p>` : `<p class="arabic night-text ${size}" lang="ar" dir="rtl">${escapeHtml(o.text)}</p>`;
-    return `<section class="night-stage ${o.celebrate ? 'celebrate' : ''}" id="night-stage"><div class="night-canvases"></div><button class="night-tap" data-action="${o.action}" ${o.disabled ? 'disabled' : ''} aria-label="${o.label}"></button>
-<div class="night-top"><div class="night-bar"><span class="night-pill">${o.pill}</span><span class="night-today" aria-live="polite">${o.today}</span></div><div class="night-head"><h1 class="night-name" dir="auto">${escapeHtml(o.title)}</h1>${o.titleEnd ?? ''}</div>
-<div class="night-glass">${words}${phonetic ? `<p class="night-phonetic" lang="en" dir="ltr">${escapeHtml(phonetic)}</p>` : ''}</div>
-<div class="night-ring ${o.heart ? '' : 'no-heart'}" style="--p:${Math.max(0, Math.min(100, o.percent)).toFixed(2)}"><span class="night-ring-in">${o.heart}${o.completed ? `<span class="night-num done"><span class="gold">${ic('check', 26)}</span><b>${t('tasbihComplete')}</b><small>${t('total')} ${num(o.total)}</small>${nightMiles(o.strand, o.count)}</span>` : `<span class="night-num"><b>${num(o.shown)}</b><small>${t('of')} ${num(o.of)}</small>${nightMiles(o.strand, o.count)}</span>`}</span></div></div>
-${nightMotionNote()}<div class="night-foot">${o.foot}</div></section>`;
-}
-/** The strand's milestones (each divider and its end: 33 · 66 · 99, or 10 · 20 · 30), lit once reached in this round.
- * Decorative: the count itself is read out by the stage's button. */
-function nightMiles(st: Strand, count: number): string {
-    if (!st.marks.length) return '';
-    const done = placeOf(count, st).counted;
-    return `<span class="night-miles" aria-hidden="true">${[...st.marks, st.beads].map(m => `<i class="${done >= m ? 'on' : ''}">${num(m)}</i>`).join('')}</span>`;
-}
-/** Why the strand is still, where the person is looking. The app's own setting can be turned off here; only a tap changes it. */
-function nightMotionNote(): string {
-    if (state.reducedMotion) return actionButton('night-motion-on', t('nightMotionOff'), 'night-motion');
-    return matchMedia('(prefers-reduced-motion: reduce)').matches ? `<p class="night-motion">${t('nightMotionSystem')}</p>` : '';
-}
-const nightDesignName = (v: string) => t(`nightDesign_${v}`), nightShapeName = (v: string) => t(`nightShape_${v}`), nightSkyName = (v: string) => t(`nightSky_${v}`);
-function nightStepper(k: 'design' | 'shape' | 'sky', label: string, name: string, list: readonly string[]): string {
-    return `<div class="night-step"><span class="night-step-label">${label}</span><button class="icon-button" data-action="night-step" data-k="${k}" data-dir="-1" aria-label="${label}: ${t('nightPrev')}">&#8249;</button><output class="night-step-name" aria-live="polite">${escapeHtml(name)}<small>${num(list.indexOf(state.worship.prefs.nightBeads[k]) + 1)} ${t('of')} ${num(list.length)}</small></output><button class="icon-button" data-action="night-step" data-k="${k}" data-dir="1" aria-label="${label}: ${t('nightNext')}">&#8250;</button></div>`;
-}
-/** A way into Night beads that can be seen without scrolling, on the looks that are not Night. It changes the look only when tapped. */
-function nightOffer(): string { return `<button class="range-chip night-offer" data-action="tasbih-theme" data-v="night">${t('nightTry')}</button>`; }
-/** The choices under the stage: a look, then, for Night beads, its design, shape, sky and phonetic line. */
-function tasbihLookSection(): string {
-    const theme = state.worship.prefs.tasbihTheme, p = state.worship.prefs.nightBeads;
-    const look = `<div class="segment" role="group" aria-label="${t('tasbihLook')}">${TASBIH_THEMES.map(v => `<button data-action="tasbih-theme" data-v="${v}" class="${theme === v ? 'active' : ''}" aria-pressed="${theme === v}">${t(`tasbihLook_${v}`)}</button>`).join('')}</div>`;
-    const night = theme !== 'night' ? '' : `<div class="night-options">${nightStepper('design', t('nightDesign'), nightDesignName(p.design), NIGHT_DESIGNS)}${nightStepper('shape', t('nightShape'), nightShapeName(p.shape), NIGHT_SHAPES)}${nightStepper('sky', t('nightSky'), nightSkyName(p.sky), NIGHT_SKIES)}<label class="setting-row"><span><strong>${t('nightPhonetic')}</strong><p>${t('nightPhoneticNote')}</p></span><input type="checkbox" id="pref-night-phonetic" ${p.phonetic ? 'checked' : ''} aria-label="${t('nightPhonetic')}"></label><p class="tiny muted">${t('nightAutoNote')}</p></div>`;
-    return `<section class="section" id="tasbih-look"><h2 class="section-title mb16">${t('tasbihLook')}</h2>${look}${night}<p class="tiny muted mt12">${t('tasbihLookNote')}</p></section>`;
+/** The beads to choose from, under the stage. */
+function tasbihBeadsSection(): string {
+    const p = state.worship.prefs;
+    const motion = state.reducedMotion ? actionButton('tasbih-motion-on', t('beadsMotionOff'), 'range-chip mt12') : matchMedia('(prefers-reduced-motion: reduce)').matches ? `<p class="tiny muted mt12">${t('beadsMotionSystem')}</p>` : '';
+    return `<section class="section" id="tasbih-beads"><h2 class="section-title mb16">${t('beadsTitle')}</h2><div class="bead-list" role="group" aria-label="${t('beadsTitle')}">${TASBIH_BEADS.map(v => `<button class="bead-choice" data-action="tasbih-beads" data-v="${v}" aria-pressed="${p.beads === v}"><img src="${beadSwatch(v)}" alt="" width="44" height="44"><span>${t('beads_' + v)}</span></button>`).join('')}</div>${motion}<label class="setting-row mt12"><span><strong>${t('phoneticLine')}</strong><p>${t('phoneticNote')}</p></span><input type="checkbox" id="pref-phonetic" ${p.phonetic ? 'checked' : ''} aria-label="${t('phoneticLine')}"></label><p class="tiny muted mt12">${t('beadsNote')}</p></section>`;
 }
 /** This counter's last 7 days, from the counts the user saved (no estimates). */
 function counterWeek(c: CounterDef): string {
@@ -1135,43 +1081,22 @@ function counterView(): string {
     const roundDone = n > 0 && pos.inRound === 0, src = c.builtIn, lib = c.library, fav = state.worship.favorites.includes(c.id);
     const list = c.steps.length > 1 ? `<ol class="count-steps">${c.steps.map((x, i) => `<li class="${i < pos.step || roundDone ? 'done' : i === pos.step ? 'current' : ''}"><span class="arabic" lang="ar" dir="rtl">${escapeHtml(x.text)}</span><span class="pill">×${num(x.count)}</span></li>`).join('')}</ol>` : '';
     const wording = src ? src.steps.filter(x => x.source.ref !== src.source.ref).map(x => x.source).filter((x, i, a) => a.findIndex(y => y.ref === x.ref) === i) : [];
-    // A dhikr too long for the circle (the Ibrahimiyya, sayyid al-istighfar…) is shown whole in a card above it, so the
-    // count and beads stay clear; shorter ones sit inside the circle.
-    const outside = tapTextOutside(step.text);
-    const phrase = outside ? '' : c.custom ? `<span class="tap-phrase custom ${tapSize(step.text)}" dir="auto">${escapeHtml(step.text)}</span>` : `<span class="arabic tap-phrase ${tapSize(step.text)}" lang="ar" dir="rtl">${escapeHtml(step.text)}</span>`;
-    const textCard = !outside ? '' : c.custom ? `<p class="tap-text" dir="auto">${escapeHtml(step.text)}</p>` : `<p class="arabic tap-text" lang="ar" dir="rtl">${escapeHtml(step.text)}</p>`;
     const countLine = c.custom ? `${t('yourTarget')}: ${num(c.total)}` : c.kind === 'sunnah' ? `${t('sunnahCount')}: ${c.atLeast ? t('moreThan') + ' ' : ''}${num(c.sourced)}${c.total !== c.sourced ? ` · ${t('yourTarget')}: ${num(c.total)}` : ''}` : `${t('personalGoal')}: ${num(c.total)}${c.total !== c.sourced ? ` (${t('suggested')} ${num(c.sourced)})` : ''}`;
     const about = lib
         ? `<div class="notice mt20">${ic('info', 18)}<p>${escapeHtml(lib.about[state.locale])}</p></div>${lib.wording === 'common' ? `<p class="tiny gold mt12">${t('commonWording')}</p><p class="tiny muted">${t('virtueHadith')}:</p><p class="arabic dhikr-text small-ar" lang="ar" dir="rtl">${escapeHtml(lib.virtue ?? '')}</p>` : ''}${lib.quranRef ? `<p class="tiny muted">${t('quranLabel')} <bdi>${lib.quranRef.replace('-', '–')}</bdi></p>` : ''}${sourceLine(lib.source, lib.also)}`
         : src ? `<div class="notice mt20">${ic('info', 18)}<p>${c.perPrayer ? t('perPrayerNote') : `${t('dailyTargetNote')} ${c.atLeast ? t('moreThan') + ' ' : ''}${num(c.sourced)}`}</p></div>${sourceLine(src.source, src.also)}${wording.length ? `<p class="tiny muted">${t('wordingFrom')}</p>${wording.map(x => sourceLine(x)).join('')}` : ''}`
         : `<div class="notice mt20">${ic('info', 18)}<p>${t('addedByYouNote')} ${t('yourTarget')}: ${num(c.total)}.</p></div>${actionButton('counter-remove', `${ic('trash', 15)} ${t('removeCounter')}`, 'text-button danger-text')}`;
     const targets = !c.custom && c.steps.length === 1 && !c.perPrayer ? `<section class="settings-section"><h2>${t('yourTarget')}</h2><div class="chip-wrap">${[...new Set([c.sourced, 33, 100, 300, 1000])].map(v => `<button class="range-chip ${c.total === v ? 'selected' : ''}" data-action="target-preset" data-n="${v}" aria-pressed="${c.total === v}">${num(v)}${v === c.sourced ? ` · ${t(c.kind === 'sunnah' ? 'sunnahShort' : 'suggested')}` : ''}</button>`).join('')}</div><label class="field target-field mt12"><span>${t('anyNumber')}</span><input id="target-input" type="number" inputmode="numeric" min="1" max="10000" value="${c.total}"></label></section>` : '';
-    if (state.worship.prefs.tasbihTheme === 'night') {
-        const last = c.steps[c.steps.length - 1]!.count, shown = roundDone ? last : pos.inStep, of = roundDone ? last : step.count;
-        const pill = roundDone ? `${ic('check', 12)} ${t('roundDone')}` : c.steps.length > 1 ? `${num(pos.step + 1)} / ${num(c.steps.length)}` : `${t('round')} ${num(pos.rounds + 1)}`;
-        const foot = `${actionButton('count-undo', ic('back', 18), 'icon-button', `aria-label="${t('undo')}" ${n ? '' : 'disabled'}`)}<span class="night-foot-mid">${n ? '' : `<span class="night-hint">${tapHint()}</span>`}${actionButton('night-more', t('nightMore'), 'night-more')}</span>${actionButton('count-reset', ic('loop', 18), 'icon-button', `aria-label="${t('resetCount')}" ${n ? '' : 'disabled'}`)}`;
-        const star = `<button class="icon-button fav" data-action="fav-toggle" data-counter="${c.id}" aria-pressed="${fav}" aria-label="${t(fav ? 'unfavorite' : 'favorite')}">${ic(fav ? 'starFill' : 'star', 20)}</button>`;
-        return `${nightStage({ action: 'count-tap', key: `counter:${c.id}`, count: n, total: c.total, strand: strandFor(c.steps, c.total), label: `${t('tapToCount')}: ${num(shown)} / ${num(of)}`, pill, today: `${t('todayCount')} <b>${num(n)}</b>`, title: c.custom?.title || (c.custom ? t('myCounter') : c.name), titleEnd: star, text: step.text, custom: !!c.custom, heart: c.id.startsWith('istighfar') || c.custom ? heart(c.id, roundDone ? 1 : pos.inRound / c.total) : '', shown, of, percent: roundDone ? 100 : pos.inRound / c.total * 100, foot, celebrate: celebrate === c.id })}
-<p class="tiny muted night-below">${tapHint()} · ${countLine}</p>${tasbihLookSection()}${chips}<div class="row gap8 night-actions">${actionButton('dhikr-copy', ic('copy', 18), 'icon-button', `aria-label="${t('copy')}"`)}${actionButton('dhikr-share', ic('share', 18), 'icon-button', `aria-label="${t('share')}"`)}</div>
-<div class="progress-cards"><div class="metric"><p class="value">${num(n)}</p><p class="label">${t('today')}</p></div><div class="metric"><p class="value">${num(lifetimeCount(state, c.id) - countOn(state, c.id) + n)}</p><p class="label">${t('lifetime')}</p></div></div>
+    const last = c.steps[c.steps.length - 1]!.count, shown = roundDone ? last : pos.inStep, of = roundDone ? last : step.count;
+    const foot = `${actionButton('count-reset', t('resetShort'), 'tasbih-act', `aria-label="${t('resetCount')}" ${n ? '' : 'disabled'}`)}${actionButton('count-undo', t('undo'), 'tasbih-act', n ? '' : 'disabled')}`;
+    const star = `<button class="icon-button fav" data-action="fav-toggle" data-counter="${c.id}" aria-pressed="${fav}" aria-label="${t(fav ? 'unfavorite' : 'favorite')}">${ic(fav ? 'starFill' : 'star', 20)}</button>`;
+    const status = roundDone ? `${ic('check', 12)} ${t('roundDone')}` : n ? '' : t('tapAnywhere');
+    return `${tasbihStage({ action: 'count-tap', key: `counter:${c.id}`, count: n, steps: c.steps, total: c.total, label: `${t('tapToCount')}: ${num(shown)} / ${num(of)}`, name: c.custom?.title || (c.custom ? t('myCounter') : c.name), nameTarget: 'tasbih-pick', text: step.text, custom: !!c.custom, shown, of, stepsDone: roundDone ? c.steps.length : pos.step, status, inAll: t('inAll').replace('{n}', num(n)), end: star, foot, celebrate: celebrate === c.id })}
+<p class="tiny muted tasbih-below">${countLine}</p><div id="tasbih-pick">${chips}</div><div class="row gap8 tasbih-share">${actionButton('dhikr-copy', ic('copy', 18), 'icon-button', `aria-label="${t('copy')}"`)}${actionButton('dhikr-share', ic('share', 18), 'icon-button', `aria-label="${t('share')}"`)}</div>${tasbihBeadsSection()}
+<div class="progress-cards mt20"><div class="metric"><p class="value">${num(n)}</p><p class="label">${t('today')}</p></div><div class="metric"><p class="value">${num(lifetimeCount(state, c.id) - countOn(state, c.id) + n)}</p><p class="label">${t('lifetime')}</p></div></div>
 ${counterWeek(c)}
 ${c.id === 'istighfar' && isNative() ? `<label class="setting-row"><span><strong>${t('istighfarRemind')}</strong><p>${t('istighfarRemindSub')}</p></span><input type="checkbox" id="istighfar-remind" ${state.istighfarReminder ? 'checked' : ''} aria-label="${t('istighfarRemind')}"></label>` : ''}
-${list}${about}${targets}${feedbackSettings()}<p class="gentle">${t('ownCount')}</p>`;
-    }
-    return `<p class="eyebrow mt12">${t('counters')}${c.custom ? ` · ${t('addedByYou')}` : ''}</p><div class="row between"><h1 class="page-title" dir="auto">${escapeHtml(c.custom?.title || (c.custom ? t('myCounter') : c.name))}</h1><button class="icon-button fav" data-action="fav-toggle" data-counter="${c.id}" aria-pressed="${fav}" aria-label="${t(fav ? 'unfavorite' : 'favorite')}">${ic(fav ? 'starFill' : 'star', 20)}</button></div>${chips}
-<section class="tap-zone ${celebrate === c.id ? 'celebrate' : ''}"><div class="count-meta"><span class="pill ${roundDone ? 'success' : 'gold'}">${roundDone ? `${ic('check', 12)} ${t('roundDone')}` : c.steps.length > 1 ? `${num(pos.step + 1)} / ${num(c.steps.length)}` : `${t('round')} ${num(pos.rounds + 1)}`}</span><span class="tiny muted" aria-live="polite">${t('todayCount')} <strong class="gold">${num(n)}</strong>${pos.rounds ? ` · ${num(pos.rounds)} ${t('rounds')}` : ''}</span>${nightOffer()}</div>
-${textCard}<button class="tap-counter" data-action="count-tap" aria-label="${t('tapToCount')}: ${num(pos.inStep)} / ${num(step.count)}">${beads(pos.inStep, step.count, state.worship.prefs.tasbihTheme)}${c.id.startsWith('istighfar') || c.custom ? heart(c.id, roundDone ? 1 : pos.inRound / c.total) : ''}<span class="tap-inner">${phrase}<span class="tap-number">${num(pos.inStep)}</span><small class="tap-of">${t('of')} ${num(step.count)}</small></span></button>
-<p class="tiny muted">${tapHint()} · ${countLine}</p>
-<div class="row gap8">${actionButton('count-undo', ic('back', 18), 'icon-button', `aria-label="${t('undo')}" ${n ? '' : 'disabled'}`)}${actionButton('count-reset', ic('loop', 18), 'icon-button', `aria-label="${t('resetCount')}" ${n ? '' : 'disabled'}`)}${actionButton('dhikr-copy', ic('copy', 18), 'icon-button', `aria-label="${t('copy')}"`)}${actionButton('dhikr-share', ic('share', 18), 'icon-button', `aria-label="${t('share')}"`)}</div></section>
-${tasbihLookSection()}
-<div class="progress-cards"><div class="metric"><p class="value">${num(n)}</p><p class="label">${t('today')}</p></div><div class="metric"><p class="value">${num(lifetimeCount(state, c.id) - countOn(state, c.id) + n)}</p><p class="label">${t('lifetime')}</p></div></div>
-${counterWeek(c)}
-${c.id === 'istighfar' && isNative() ? `<label class="setting-row"><span><strong>${t('istighfarRemind')}</strong><p>${t('istighfarRemindSub')}</p></span><input type="checkbox" id="istighfar-remind" ${state.istighfarReminder ? 'checked' : ''} aria-label="${t('istighfarRemind')}"></label>` : ''}
-${list}${about}${targets}${feedbackSettings()}<p class="gentle">${t('ownCount')}</p>`;
-}
-function feedbackSettings(): string {
-    const p = state.worship.prefs;
-    return `<section class="settings-section"><h2>${t('tapFeedback')}</h2><label class="setting-row"><span><strong>${t('haptics')}</strong></span><input type="checkbox" id="pref-haptics" ${p.haptics ? 'checked' : ''} aria-label="${t('haptics')}"></label><label class="setting-row"><span><strong>${t('tapSound')}</strong></span><input type="checkbox" id="pref-sounds" ${p.sounds ? 'checked' : ''} aria-label="${t('tapSound')}"></label></section>`;
+${list}${about}${targets}<p class="gentle">${t('ownCount')}</p>`;
 }
 /** Today's ayah (the same one the widgets show), with a link to read it in its surah. */
 function ayahCard(): string {
@@ -1206,22 +1131,10 @@ const shownSlot = (now = Date.now()) => ayahPin && now < ayahPin.until ? ayahPin
 const pinAyah = () => { ayahPin = { slot: shownSlot(), until: Date.now() + 10 * 60000 }; };
 /** Feedback for a tap, as the user chose (vibration on by default, sound off). Reduce Motion is about movement on
  * screen, so it does not turn the vibration off; only the Vibration switch does. Runs only from a tap. */
-/** The hint under the counter names only the feedback that is switched on. */
-const tapHint = () => { const p = state.worship.prefs; return `${t('tapAnywhere')} · ${t(p.haptics ? 'tapFbVibrate' : p.sounds ? 'tapFbSound' : 'tapFbOff')}`; };
-let tickAudio: AudioContext | null = null;
 function feedback(strong = false): void {
     const p = state.worship.prefs;
     if (p.haptics) { haptic(); if (strong) setTimeout(haptic, 120); }
-    if (p.sounds) {
-        try {
-            tickAudio ??= new AudioContext();
-            // WebKit can create or leave the context suspended (first tap, after the app was in the background).
-            if (tickAudio.state !== 'running') void tickAudio.resume().catch(() => { });
-            const o = tickAudio.createOscillator(), g = tickAudio.createGain(), at = tickAudio.currentTime;
-            o.frequency.value = strong ? 880 : 620; g.gain.setValueAtTime(0.08, at); g.gain.exponentialRampToValueAtTime(0.0001, at + (strong ? .35 : .08));
-            o.connect(g).connect(tickAudio.destination); o.start(at); o.stop(at + (strong ? .36 : .09));
-        } catch { /* no audio output: silent */ }
-    }
+    if (p.sounds) playBead(p.beads, strong);
 }
 const statusIcon = (s: SalahStatus | null) => s === 'done' ? ic('check', 15) : s === 'madeUp' ? ic('loop', 14) : s === 'missed' ? ic('minus', 15) : '';
 const statusLabel = (s: SalahStatus | null) => t(s === 'done' ? 'st_done' : s === 'madeUp' ? 'st_madeUp' : s === 'missed' ? 'st_missed' : 'st_open');
@@ -1832,18 +1745,11 @@ function tasbihView(): string {
     const prayers = `<div class="segment compact" role="group" aria-label="${t('prayers')}">${PRAYERS.map(p => `<button data-action="tasbih-prayer" data-prayer="${p}" class="${p === tasbihPrayer ? 'active' : ''}" aria-pressed="${p === tasbihPrayer}">${t('p_' + p)}${tasbihCount(tasbihDay, p, id) >= c.total ? ` ${ic('check', 11)}` : ''}</button>`).join('')}</div>`;
     const list = `<ol class="count-steps">${c.steps.map((x, i) => `<li class="${done || i < pos.step ? 'done' : i === pos.step ? 'current' : ''}"><span class="arabic" lang="ar" dir="rtl">${escapeHtml(x.text)}</span><span class="pill">×${num(x.count)}</span></li>`).join('')}</ol>`;
     const wording = c.steps.map(x => x.source).filter((x, i, a) => x.ref !== c.source.ref && a.findIndex(y => y.ref === x.ref) === i);
-    if (state.worship.prefs.tasbihTheme === 'night') {
-        const foot = `${actionButton('tasbih-undo', ic('back', 18), 'icon-button', `aria-label="${t('undo')}" ${n && !tasbihPaused ? '' : 'disabled'}`)}<span class="night-foot-mid">${done ? actionButton('back', `${ic('check', 16)} ${t('tasbihDoneAction')}`, 'night-more night-done') : `${actionButton('tasbih-pause', ic(tasbihPaused ? 'play' : 'pause', 18), 'icon-button', `aria-label="${t(tasbihPaused ? 'resume' : 'pause')}" aria-pressed="${tasbihPaused}"`)}${actionButton('night-more', t('nightMore'), 'night-more')}`}</span>${actionButton('tasbih-reset', ic('loop', 18), 'icon-button', `aria-label="${t('resetCount')}" ${n ? '' : 'disabled'}`)}`;
-        return `${nightStage({ action: 'tasbih-tap', disabled: done || tasbihPaused, key: `tasbih:${tasbihDay}:${tasbihPrayer}:${id}`, count: Math.min(n, c.total), total: c.total, strand: strandFor(c.steps, c.total), label: done ? `${t('tasbihComplete')}: ${t('total')} ${num(c.total)}` : `${escapeHtml(step.text)}: ${num(inStep)} ${t('of')} ${num(step.count)}`, completed: done, pill: done ? `${ic('check', 12)} ${t('tasbihComplete')}` : `${num(pos.step + 1)} / ${num(c.steps.length)}`, today: `${t('total')} <b>${num(Math.min(n, c.total))}</b> / ${num(c.total)}`, title: t('tasbihAfter').replace('{prayer}', t('p_' + tasbihPrayer)), text: step.text, custom: false, heart: '', shown: inStep, of: step.count, percent: n / c.total * 100, foot, celebrate: celebrate === 'tasbih' })}
-<p class="tiny muted night-below">${tasbihPaused ? t('pausedNote') : done ? t('tasbihDoneNote') : tapHint()}</p>${tasbihLookSection()}<div class="mt12">${prayers}</div>
-${list}<section class="section"><h2 class="section-title mb16">${t('tasbihVariants')}</h2>${variants}<p class="tiny muted mt12">${t('variantsNote')}</p></section>${sourceLine(c.source, c.also)}${wording.length ? `<p class="tiny muted">${t('wordingFrom')}</p>${wording.map(x => sourceLine(x)).join('')}` : ''}<p class="gentle">${t('ownCount')}</p>`;
-    }
-    return `<p class="eyebrow mt12">${t('guidedTasbih')}${tasbihDay !== dayKey() ? ` · ${escapeHtml(new Date(`${tasbihDay}T12:00:00`).toLocaleDateString(state.locale, { day: 'numeric', month: 'short' }))}` : ''}</p><h1 class="page-title">${t('tasbihAfter').replace('{prayer}', t('p_' + tasbihPrayer))}</h1>${prayers}
-<section class="tap-zone ${celebrate === 'tasbih' ? 'celebrate' : ''}"><div class="count-meta"><span class="pill ${done ? 'success' : 'gold'}">${done ? `${ic('check', 12)} ${t('tasbihComplete')}` : `${num(pos.step + 1)} / ${num(c.steps.length)}`}</span><span class="tiny muted" aria-live="polite">${t('total')} <strong class="gold">${num(Math.min(n, c.total))}</strong> / ${num(c.total)}</span>${nightOffer()}</div>
-${tapTextOutside(step.text) ? `<p class="arabic tap-text" lang="ar" dir="rtl">${escapeHtml(step.text)}</p>` : ''}<button class="tap-counter" data-action="tasbih-tap" ${done || tasbihPaused ? 'disabled' : ''} aria-label="${done ? `${t('tasbihComplete')}: ${t('total')} ${num(c.total)}` : `${escapeHtml(step.text)}: ${num(inStep)} ${t('of')} ${num(step.count)}`}">${beads(inStep, step.count, state.worship.prefs.tasbihTheme)}<span class="tap-inner">${tapTextOutside(step.text) ? '' : `<span class="arabic tap-phrase ${tapSize(step.text)}" lang="ar" dir="rtl">${escapeHtml(step.text)}</span>`}${done ? `<span class="tap-number gold">${ic('check', 34)}</span><small class="tap-of">${t('tasbihComplete')} · ${t('total')} ${num(c.total)}</small>` : `<span class="tap-number">${num(inStep)}</span><small class="tap-of">${t('of')} ${num(step.count)}</small>`}</span></button>
-<p class="tiny muted">${tasbihPaused ? t('pausedNote') : done ? t('tasbihDoneNote') : tapHint()}</p>${done ? `<p>${actionButton('back', `${ic('check', 16)} ${t('tasbihDoneAction')}`, 'button primary')}</p>` : ''}
-<div class="row gap8">${actionButton('tasbih-undo', ic('back', 18), 'icon-button', `aria-label="${t('undo')}" ${n && !tasbihPaused ? '' : 'disabled'}`)}${actionButton('tasbih-pause', ic(tasbihPaused ? 'play' : 'pause', 18), 'icon-button', `aria-label="${t(tasbihPaused ? 'resume' : 'pause')}" aria-pressed="${tasbihPaused}" ${done ? 'disabled' : ''}`)}${actionButton('tasbih-reset', ic('loop', 18), 'icon-button', `aria-label="${t('resetCount')}" ${n ? '' : 'disabled'}`)}</div></section>
-${list}<section class="section"><h2 class="section-title mb16">${t('tasbihVariants')}</h2>${variants}<p class="tiny muted mt12">${t('variantsNote')}</p></section>${tasbihLookSection()}${sourceLine(c.source, c.also)}${wording.length ? `<p class="tiny muted">${t('wordingFrom')}</p>${wording.map(x => sourceLine(x)).join('')}` : ''}<p class="gentle">${t('ownCount')}</p>`;
+    const foot = `${actionButton('tasbih-reset', t('resetShort'), 'tasbih-act', `aria-label="${t('resetCount')}" ${n ? '' : 'disabled'}`)}${done ? actionButton('back', t('tasbihDoneAction'), 'tasbih-act strong') : `${actionButton('tasbih-undo', t('undo'), 'tasbih-act', n && !tasbihPaused ? '' : 'disabled')}${actionButton('tasbih-pause', t(tasbihPaused ? 'resume' : 'pause'), 'tasbih-act', `aria-pressed="${tasbihPaused}"`)}`}`;
+    const name = `${t('tasbihAfter').replace('{prayer}', t('p_' + tasbihPrayer))}${tasbihDay !== dayKey() ? ` · ${new Date(`${tasbihDay}T12:00:00`).toLocaleDateString(state.locale, { day: 'numeric', month: 'short' })}` : ''}`;
+    return `${tasbihStage({ action: 'tasbih-tap', disabled: done || tasbihPaused, key: `tasbih:${tasbihDay}:${tasbihPrayer}:${id}`, count: Math.min(n, c.total), steps: c.steps, total: c.total, label: done ? `${t('tasbihComplete')}: ${t('total')} ${num(c.total)}` : `${escapeHtml(step.text)}: ${num(inStep)} ${t('of')} ${num(step.count)}`, name, nameTarget: 'tasbih-pick', text: step.text, custom: false, shown: inStep, of: step.count, stepsDone: done ? c.steps.length : pos.step, status: tasbihPaused ? t('pausedNote') : done ? t('tasbihDoneNote') : n ? '' : t('tapAnywhere'), inAll: t('inAll').replace('{n}', `${num(Math.min(n, c.total))} / ${num(c.total)}`), foot, celebrate: celebrate === 'tasbih', completed: done })}
+<div id="tasbih-pick" class="mt20">${prayers}</div>
+${list}<section class="section"><h2 class="section-title mb16">${t('tasbihVariants')}</h2>${variants}<p class="tiny muted mt12">${t('variantsNote')}</p></section>${tasbihBeadsSection()}${sourceLine(c.source, c.also)}${wording.length ? `<p class="tiny muted">${t('wordingFrom')}</p>${wording.map(x => sourceLine(x)).join('')}` : ''}<p class="gentle">${t('ownCount')}</p>`;
 }
 // Verses -------------------------------------------------------------------------------------------
 function verseBlock(s: number, a: number, extra = ''): string {
@@ -1905,7 +1811,7 @@ function currentPrayer(now = Date.now()): PrayerName {
 const views: Record<View, () => string> = { hadith: hadithView, zakat: zakatView, eid: eidView, occasions: occasionsView, hifz: hifzView, names: namesView, khatm: khatmView, wake: wakeView, review: reviewView, today: homeView, practice: practiceView, quran: quranView, reader: readerView, session: sessionView, result: resultView, tajweed: tajweedView, lesson: lessonView, recite: reciteView, progress: progressView, settings: settingsView, adhkar: adhkarView, moment: momentView, reminders: remindersView, prayer: prayersView, counter: counterView, rotation: rotationView, tasbih: tasbihView, verses: versesView, recitations: recitationsView };
 /** The view last drawn: redrawing the same screen (a tap, a toggle) skips the enter animation so it does not flicker. */
 let drawnView: View | null = null;
-function render(): void { const same = drawnView === view; drawnView = view; applyTheme(); document.documentElement.lang = state.locale; document.documentElement.dir = state.locale === 'ar' ? 'rtl' : 'ltr'; document.body.classList.toggle('reduced-motion', state.reducedMotion); document.body.classList.toggle('audio-playing', audioState === 'playing'); const reading = view === 'reader'; document.body.classList.toggle('reading', reading); const was = reading ? root.querySelector<HTMLElement>('.r-page .r-surface') : null, kept = was ? { page: Number(was.querySelector<HTMLElement>('.q-page')?.dataset.page), top: was.scrollTop } : null; root.innerHTML = `<div class="app-shell${reading ? ' reading-shell' : ''}">${reading ? '' : header()}${isTemporary() ? `<div class="temporary-banner">${ic('info', 13)} ${t('temporary')}</div>` : ''}<main class="main ${view === 'session' ? 'focus-screen' : ''} ${reading ? 'reader-main' : ''} ${same ? 'still' : ''}" id="main" tabindex="-1">${views[view]()}</main>${reading ? '' : nav()}<div class="sticky-audio" id="audio-banner" ${audioState === 'stopped' ? 'hidden' : ''}><span class="gold">${ic('wave', 20)}</span><div class="grow"><strong class="small">${bannerTitle()}</strong><p>${bannerSub()}</p></div><button class="icon-button" data-action="stop-audio" aria-label="${t('stopAudio')}">${ic('stop', 18)}</button></div>${followBar()}</div>`; if (view === 'reader') { applyFollow(); if (state.readingLayout === 'page' && !mushafOpen) { fitPage(); const sf = root.querySelector<HTMLElement>('.r-page .r-surface'); if (sf && kept?.page === readerPage) keepReaderTop(sf, kept.top); void document.fonts?.ready.then(() => fitPage()); } roveVerses(); } surfaceWatch?.disconnect(); const fitOn = view === 'reader' && state.readingLayout === 'page' && !mushafOpen ? root.querySelector<HTMLElement>('.r-page .r-surface') : null; if (fitOn) surfaceWatch?.observe(fitOn); if (leaf) { if (swipeOn) cancelDrag(); leaf?.adopt(view === 'reader' && state.readingLayout === 'page' && !mushafOpen ? root.querySelector<HTMLElement>('.r-page .r-surface') : null); } if (view === 'eid') void cardPreview(); const nightEl = root.querySelector<HTMLElement>('#night-stage'), nightNext = nightFrame; nightFrame = null; document.body.classList.toggle('night-view', !!nightEl); if (nightEl && nightNext) mountNightBeads(nightEl, nightNext); else unmountNightBeads(); syncCompass(); showReciting(false); }
+function render(): void { const same = drawnView === view; drawnView = view; applyTheme(); document.documentElement.lang = state.locale; document.documentElement.dir = state.locale === 'ar' ? 'rtl' : 'ltr'; document.body.classList.toggle('reduced-motion', state.reducedMotion); document.body.classList.toggle('audio-playing', audioState === 'playing'); const reading = view === 'reader'; document.body.classList.toggle('reading', reading); const was = reading ? root.querySelector<HTMLElement>('.r-page .r-surface') : null, kept = was ? { page: Number(was.querySelector<HTMLElement>('.q-page')?.dataset.page), top: was.scrollTop } : null; root.innerHTML = `<div class="app-shell${reading ? ' reading-shell' : ''}">${reading ? '' : header()}${isTemporary() ? `<div class="temporary-banner">${ic('info', 13)} ${t('temporary')}</div>` : ''}<main class="main ${view === 'session' ? 'focus-screen' : ''} ${reading ? 'reader-main' : ''} ${same ? 'still' : ''}" id="main" tabindex="-1">${views[view]()}</main>${reading ? '' : nav()}<div class="sticky-audio" id="audio-banner" ${audioState === 'stopped' ? 'hidden' : ''}><span class="gold">${ic('wave', 20)}</span><div class="grow"><strong class="small">${bannerTitle()}</strong><p>${bannerSub()}</p></div><button class="icon-button" data-action="stop-audio" aria-label="${t('stopAudio')}">${ic('stop', 18)}</button></div>${followBar()}</div>`; if (view === 'reader') { applyFollow(); if (state.readingLayout === 'page' && !mushafOpen) { fitPage(); const sf = root.querySelector<HTMLElement>('.r-page .r-surface'); if (sf && kept?.page === readerPage) keepReaderTop(sf, kept.top); void document.fonts?.ready.then(() => fitPage()); } roveVerses(); } surfaceWatch?.disconnect(); const fitOn = view === 'reader' && state.readingLayout === 'page' && !mushafOpen ? root.querySelector<HTMLElement>('.r-page .r-surface') : null; if (fitOn) surfaceWatch?.observe(fitOn); if (leaf) { if (swipeOn) cancelDrag(); leaf?.adopt(view === 'reader' && state.readingLayout === 'page' && !mushafOpen ? root.querySelector<HTMLElement>('.r-page .r-surface') : null); } if (view === 'eid') void cardPreview(); const stageEl = root.querySelector<HTMLElement>('#tasbih-stage'), stageNext = tasbihFrame; tasbihFrame = null; document.body.classList.toggle('tasbih-view', !!stageEl); if (stageEl && stageNext) mountTasbih(stageEl, stageNext); else unmountTasbih(); syncCompass(); showReciting(false); }
 async function navigate(target: View, updateHistory = true): Promise<void> { if (!Object.hasOwn(views, target))
     target = 'today'; if (recordingActive())
     await finishRecording(); if (followingActive() || target !== 'reader') { await stopFollowing(); followOff(); } if (target !== 'reader') releaseFollowing(); stopAudio(); if (!goingBack) trail = updateHistory ? trailAfter(trail, { view, tab: prayerTab }, target) : trailAfterSystemBack(trail, target); view = target; if (updateHistory && location.href !== 'about:blank' && location.hash !== `#${target}`)
@@ -2087,26 +1993,28 @@ async function handleAction(el: HTMLElement): Promise<void> {
             toast(t(await bridge.alarmTest(60) ? 'alarmTestSet' : 'alarmTestFailed'));
             break;
         }
-        case 'tasbih-theme':
-            if (!(TASBIH_THEMES as readonly string[]).includes(d.v ?? '')) return;
-            await commit({ ...state, worship: { ...state.worship, prefs: { ...state.worship.prefs, tasbihTheme: d.v as TasbihTheme } } });
-            if (d.v === 'night') { render(); window.scrollTo(0, 0); } else keepScroll(); // Night beads opens at the top, where the stage is
-            break;
-        case 'night-step': {
-            const k = d.k, by = d.dir === '-1' ? -1 : 1, n = state.worship.prefs.nightBeads;
-            const next = k === 'design' ? { ...n, design: stepChoice(NIGHT_DESIGNS, n.design, by) } : k === 'shape' ? { ...n, shape: stepChoice(NIGHT_SHAPES, n.shape, by) } : k === 'sky' ? { ...n, sky: stepChoice(NIGHT_SKIES, n.sky, by) } : null;
-            if (!next) return;
-            await commit({ ...state, worship: { ...state.worship, prefs: { ...state.worship.prefs, nightBeads: next } } });
+        case 'tasbih-beads':
+            if (!(TASBIH_BEADS as readonly string[]).includes(d.v ?? '')) return;
+            await commit({ ...state, worship: { ...state.worship, prefs: { ...state.worship.prefs, beads: d.v as TasbihBeads } } });
             keepScroll();
-            document.querySelector<HTMLElement>(`[data-action="night-step"][data-k="${k}"][data-dir="${d.dir}"]`)?.focus();
+            document.querySelector<HTMLElement>(`[data-action="tasbih-beads"][data-v="${d.v}"]`)?.focus({ preventScroll: true });
+            if (state.worship.prefs.sounds) playBead(state.worship.prefs.beads);
+            break;
+        case 'tap-feedback': {
+            const k = d.k === 'sounds' ? 'sounds' : 'haptics', on = !state.worship.prefs[k];
+            if (on && k === 'sounds') playBead(state.worship.prefs.beads); // heard at once, while the tap still allows it
+            await commit({ ...state, worship: { ...state.worship, prefs: { ...state.worship.prefs, [k]: on } } });
+            if (on && k === 'haptics') haptic();
+            keepScroll();
+            document.querySelector<HTMLElement>(`[data-action="tap-feedback"][data-k="${k}"]`)?.focus({ preventScroll: true });
             break;
         }
-        case 'night-motion-on':
+        case 'tasbih-motion-on':
             await commit({ ...state, reducedMotion: false });
             keepScroll();
             break;
-        case 'night-more':
-            document.querySelector('#tasbih-look')?.scrollIntoView({ behavior: state.reducedMotion ? 'instant' : 'smooth', block: 'start' });
+        case 'tasbih-goto':
+            document.getElementById(d.to ?? '')?.scrollIntoView({ behavior: state.reducedMotion ? 'instant' : 'smooth', block: 'start' });
             break;
         case 'card-text':
             if ((CARD_TEXTS as readonly string[]).includes(d.v ?? '')) cardText = d.v as CardText;
@@ -2584,7 +2492,6 @@ async function handleAction(el: HTMLElement): Promise<void> {
             if (c.id !== id) return;
             const n = Math.max(0, Math.min(MAX_COUNT, count(id) + (d.action === 'count-undo' ? -1 : 1)));
             pendingCounts[id] = { n, at: Date.now() };
-            heartBeat = d.action === 'count-tap';
             const finished = d.action !== 'count-undo' && n > 0 && (n % c.total === 0 || c.steps.length > 1 && counterPosition(c, n).inStep === 0);
             celebrate = finished && n % c.total === 0 && !state.reducedMotion ? id : null;
             feedback(finished);
@@ -3211,12 +3118,12 @@ root.addEventListener('change', async (e) => { const el = e.target as HTMLInputE
         await commit(setTarget(state, c.id, n === c.sourced ? null : n));
     }
     if (el.id.startsWith('pref-')) {
-        if (el.id === 'pref-night-phonetic') {
-            await commit({ ...state, worship: { ...state.worship, prefs: { ...state.worship.prefs, nightBeads: { ...state.worship.prefs.nightBeads, phonetic: el.checked } } } });
+        if (el.id === 'pref-phonetic') {
+            await commit({ ...state, worship: { ...state.worship, prefs: { ...state.worship.prefs, phonetic: el.checked } } });
             keepScroll();
             return;
         }
-        const keys: Record<string, 'haptics' | 'sounds' | 'checkIn' | 'tasbihNudge'> = { 'pref-haptics': 'haptics', 'pref-sounds': 'sounds', 'pref-checkin': 'checkIn', 'pref-tasbih-nudge': 'tasbihNudge' };
+        const keys: Record<string, 'checkIn' | 'tasbihNudge'> = { 'pref-checkin': 'checkIn', 'pref-tasbih-nudge': 'tasbihNudge' };
         const key = keys[el.id];
         if (!key) return;
         const bridge = smartBridge();

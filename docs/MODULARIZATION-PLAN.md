@@ -13,7 +13,7 @@ action switch and boot) stays as it is, apart from small extractions that a fix 
 ## Plan, one screen at a time, after 1.0
 
 The pattern is already in the code: pure logic in its own module (`engine.ts`, `worship.ts`, `smart.ts`, `mushaf.ts`,
-`night-beads.ts`), and `app.ts` only wiring state, markup and actions. Each step below is one commit that moves code
+`tasbih.ts`), and `app.ts` only wiring state, markup and actions. Each step below is one commit that moves code
 without changing behaviour, with the full suite passing before and after, and a screenshot check of the moved screen.
 
 1. **Shared view helpers** (`ui.ts`): `ic`, `num`, `actionButton`, `backButton`, `toast`, `confirmAction`, sheet helpers.

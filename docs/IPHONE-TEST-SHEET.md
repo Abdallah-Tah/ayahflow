@@ -18,7 +18,7 @@ note anything odd. Nothing here has been checked on a real phone yet for this ca
 
 | # | Do | Expect | Result |
 | --- | --- | --- | --- |
-| A1 | Force-quit AyahFlow, open it, go straight to a tasbih | Dark velvet, a small ring of gold dots, then the whole scene at once; no jumping beads, nothing over the Arabic card | |
+| A1 | Force-quit AyahFlow, open it, go straight to a tasbih | Black, then the whole strand at once; no jumping beads, nothing over the Arabic | |
 | A2 | Home › confirm a prayer › "Tasbih after …" › Back | Home | |
 | A3 | Adhkar › guided tasbih › Back | Adhkar | |
 | A4 | Prayers › Times & athan, then Today › a tasbih tile › Back | Prayers on Today | |
@@ -28,13 +28,14 @@ note anything odd. Nothing here has been checked on a real phone yet for this ca
 
 | # | Do | Expect | Result |
 | --- | --- | --- | --- |
-| B1 | Tap up to 33, then 34 | One count per tap; at 33 the phrase changes and the 33 chip lights; a stronger vibration at 33 | |
+| B1 | Tap up to 33, then 34 | One count per tap; at 33 the phrase changes, a diamond fills and a gold divider comes down; a stronger vibration at 33 | |
 | B2 | Tap quickly, many times | The count never skips or doubles; no gold frame round the screen | |
 | B3 | Reach 99 on the 33·33·33 + tahlil variant | Not "Completed": the tahlil is shown, "0 of 1" | |
 | B4 | One more tap | A check, "Completed", "Total 100", the tahlil still readable, a gold Done button | |
 | B5 | Tap Done | Back where the tasbih was opened from | |
 | B6 | Reopen it, tap reset, Cancel; then reset, Confirm | Asks first; Cancel keeps 100; Confirm returns to 0 | |
-| B7 | Beads and sky › try amber, crystal, ebony | Beads and tassel look right in daylight and at night | |
+| B7 | Touch the bead name at the top › try amber, crystal, ebony | The strand changes at once and looks right in light and dark | |
+| B8 | Turn Sound on, tap slowly, then fast; try with the ring switch on Silent and with music playing | A click at each tap with no lag; a lower answer at 33; note what Silent and music do | |
 
 ## C. Reading, memorising, saved progress
 

@@ -68,11 +68,11 @@ test('Withheld reciters (no published terms for their source): never requested, 
 });
 
 test('Migration v29 → v30: the reciter is Alafasy, as before, and nothing else changes; bad reciters are rejected', () => {
-    assert.equal(STATE_VERSION, 30);
+    assert.equal(STATE_VERSION, 31);
     const old = structuredClone(initialState()); delete old.quranReciter;
     old.version = 29; old.xp = 77; old.bookmarks = ['67:1']; old.audioConsent = true; old.readPosition = { surah: 55, ayah: 13 };
     const m = validateState(JSON.parse(JSON.stringify(old)));
-    assert.equal(m.version, 30); assert.equal(m.quranReciter, 'alafasy');
+    assert.equal(m.version, 31); assert.equal(m.quranReciter, 'alafasy');
     const { version: _a, quranReciter: _r, ...rest } = m, { version: _b, ...before } = old;
     assert.deepEqual(rest, before);
     const chosen = { ...initialState(), quranReciter: 'ali-jaber' };

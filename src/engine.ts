@@ -41,8 +41,10 @@ export const READER_SCALE = [0.85, 0.95, 1.05, 1.2, 1.35, 1.55, 1.8] as const;
  * days off (`daysOff`, none). Nothing earlier is changed;
  * v28 → v29 removed the step tracker (owner decision 2026-11-08): its two settings (`health`: on/off and goal) are dropped.
  * No step count was ever saved, so no recorded activity is lost; everything else is kept as it was;
- * v29 → v30 added the Quran reciter choice (`quranReciter`, Mishary Alafasy: the recitation earlier builds played). */
-export const STATE_VERSION = 30;
+ * v29 → v30 added the Quran reciter choice (`quranReciter`, Mishary Alafasy: the recitation earlier builds played);
+ * v30 → v31 replaced the four tasbih looks with one strand: `worship.prefs.tasbihTheme` and `nightBeads` are dropped, the bead
+ * material and phonetic line are kept as `beads` and `phonetic`. Counts and the vibration and sound switches are unchanged. */
+export const STATE_VERSION = 31;
 /** Days added to the Umm al-Qura date to match local moon sighting. */
 export const HIJRI_OFFSETS = [-1, 0, 1] as const;
 import ATHAN_DATA from './athan-data.js';
@@ -121,22 +123,16 @@ export type SalahStatus = 'done' | 'missed' | 'madeUp';
 export interface SalahRecord { day: string; prayer: PrayerName; status: SalahStatus; at: number; madeUpAt?: number }
 /** Post-prayer tasbih progress, kept per day, prayer and variant (variants are never mixed). */
 export interface TasbihCount { day: string; prayer: PrayerName; id: string; n: number }
-export interface WorshipPrefs { haptics: boolean; sounds: boolean; translation: boolean; checkIn: boolean; checkInAfter: 20 | 30 | 45 | 60; tasbihNudge: boolean; tasbihVariant: string; tasbihTheme: TasbihTheme; nightBeads: NightBeads }
-/** How the tasbih counter looks (nothing else changes): the bead ring, beads on a thread, or the ring alone. */
-export const TASBIH_THEMES = ['ring', 'thread', 'plain', 'night'] as const;
-export type TasbihTheme = typeof TASBIH_THEMES[number];
-/** Choices for the Night beads look. Drawing only: none of them touches a count. */
-export const NIGHT_DESIGNS = ['amber', 'crystal', 'smoky', 'rose', 'emerald', 'sapphire', 'pearl', 'turquoise', 'olive', 'ebony'] as const;
-export const NIGHT_SHAPES = ['round', 'olive', 'barrel', 'disc', 'faceted', 'ridged'] as const;
-export const NIGHT_SKIES = ['auto', 'fajr', 'day', 'asr', 'sunset', 'night'] as const;
-export type NightDesign = typeof NIGHT_DESIGNS[number];
-export type NightShape = typeof NIGHT_SHAPES[number];
-export type NightSky = typeof NIGHT_SKIES[number];
-export interface NightBeads { design: NightDesign; shape: NightShape; sky: NightSky; phonetic: boolean }
-export const defaultNightBeads = (): NightBeads => ({ design: 'amber', shape: 'round', sky: 'auto', phonetic: true });
-function validNightBeads(n: unknown): n is NightBeads {
-    const x = n as NightBeads | null;
-    return !!x && (NIGHT_DESIGNS as readonly string[]).includes(x.design) && (NIGHT_SHAPES as readonly string[]).includes(x.shape) && (NIGHT_SKIES as readonly string[]).includes(x.sky) && typeof x.phonetic === 'boolean';
+export interface WorshipPrefs { haptics: boolean; sounds: boolean; translation: boolean; checkIn: boolean; checkInAfter: 20 | 30 | 45 | 60; tasbihNudge: boolean; tasbihVariant: string; beads: TasbihBeads; phonetic: boolean }
+/** What the tasbih beads are made of. Drawing and click only: the choice never touches a count. */
+export const TASBIH_BEADS = ['olive', 'ebony', 'amber', 'crystal', 'smoky', 'rose', 'emerald', 'sapphire', 'pearl', 'turquoise'] as const;
+export type TasbihBeads = typeof TASBIH_BEADS[number];
+/** v31 replaced the four looks with one strand. Of the old choices only the bead material and the phonetic line still
+ * mean something; amber was what earlier builds started with, so it is a choice only when something else was picked. */
+function beadPrefs(p: object): WorshipPrefs {
+    const { tasbihTheme: _look, nightBeads, ...kept } = p as WorshipPrefs & { tasbihTheme?: unknown; nightBeads?: { design?: string; phonetic?: unknown } };
+    const design = nightBeads?.design as TasbihBeads | undefined;
+    return { ...kept, beads: design && design as string !== 'amber' && TASBIH_BEADS.includes(design) ? design : 'olive', phonetic: typeof nightBeads?.phonetic === 'boolean' ? nightBeads.phonetic : true };
 }
 export interface Worship {
     salah: SalahRecord[];
@@ -154,13 +150,13 @@ export interface Worship {
 }
 export const CHECK_IN_AFTER = [20, 30, 45, 60] as const;
 export const MAX_SALAH = 5 * 800, MAX_TASBIH = 5 * 3 * 90, MAX_QURAN_DAYS = 800;
-export const defaultWorship = (): Worship => ({ salah: [], tasbih: [], favorites: [], recent: [], targets: {}, archive: {}, quran: {}, prefs: { haptics: true, sounds: false, translation: true, checkIn: false, checkInAfter: 45, tasbihNudge: false, tasbihVariant: TASBIH_VARIANTS[0]!, tasbihTheme: 'ring', nightBeads: defaultNightBeads() } });
+export const defaultWorship = (): Worship => ({ salah: [], tasbih: [], favorites: [], recent: [], targets: {}, archive: {}, quran: {}, prefs: { haptics: true, sounds: false, translation: true, checkIn: false, checkInAfter: 45, tasbihNudge: false, tasbihVariant: TASBIH_VARIANTS[0]!, beads: 'olive', phonetic: true } });
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 function validWorship(w: unknown, ids: Set<string>, version = STATE_VERSION): w is Worship {
     const x = w as Worship;
     if (!x || typeof x !== 'object') return false;
     const p = x.prefs;
-    if (!p || ![p.haptics, p.sounds, p.translation, p.checkIn, p.tasbihNudge].every(v => typeof v === 'boolean') || !(CHECK_IN_AFTER as readonly number[]).includes(p.checkInAfter) || !TASBIH_VARIANTS.includes(p.tasbihVariant) || (version >= 24 && !(TASBIH_THEMES as readonly string[]).includes(p.tasbihTheme)) || (version >= 27 && !validNightBeads(p.nightBeads))) return false;
+    if (!p || ![p.haptics, p.sounds, p.translation, p.checkIn, p.tasbihNudge].every(v => typeof v === 'boolean') || !(CHECK_IN_AFTER as readonly number[]).includes(p.checkInAfter) || !TASBIH_VARIANTS.includes(p.tasbihVariant) || (version >= 31 && (!(TASBIH_BEADS as readonly string[]).includes(p.beads) || typeof p.phonetic !== 'boolean' || 'tasbihTheme' in p || 'nightBeads' in p))) return false;
     if (!Array.isArray(x.salah) || x.salah.length > MAX_SALAH || x.salah.some(r => !r || !DAY.test(r.day) || !(PRAYERS as readonly string[]).includes(r.prayer) || !['done', 'missed', 'madeUp'].includes(r.status) || !Number.isFinite(r.at) || !(r.madeUpAt === undefined || (Number.isFinite(r.madeUpAt) && r.status === 'madeUp'))) || new Set(x.salah.map(r => `${r.day}/${r.prayer}`)).size !== x.salah.length) return false;
     if (!Array.isArray(x.tasbih) || x.tasbih.length > MAX_TASBIH || x.tasbih.some(r => !r || !DAY.test(r.day) || !(PRAYERS as readonly string[]).includes(r.prayer) || !TASBIH_VARIANTS.includes(r.id) || !Number.isSafeInteger(r.n) || r.n < 0 || r.n > MAX_COUNT) || new Set(x.tasbih.map(r => `${r.day}/${r.prayer}/${r.id}`)).size !== x.tasbih.length) return false;
     const list = (a: unknown) => Array.isArray(a) && a.length <= 200 && a.every(v => typeof v === 'string' && ids.has(v)) && new Set(a).size === a.length;
@@ -301,7 +297,7 @@ export interface HifzSession { id: string; surah: number; from: number; to: numb
 /** The longest session queue a save may hold: a whole-surah recall (Al-Baqarah has 286 verses). */
 export const SESSION_MAX = 286;
 export interface AppState {
-    version: 30;
+    version: 31;
     /** The memorisation session to continue, or null. */
     hifz: HifzSession | null;
     /** Weekdays (0 Sunday … 6 Saturday) the learner keeps free of the daily plan and its reminder. */
@@ -363,7 +359,7 @@ export interface AppState {
     completedSessions: number;
     recallSelfChecks: number;
 }
-export function initialState(): AppState { return { version: 30, quranReciter: DEFAULT_RECITER, hifz: null, daysOff: [], tajweedColours: false, hijriOffset: 0, quranFont: 'madina', khatm: null, fajrAlarm: defaultFajrAlarm(), calendar: defaultCalendar(), highlightReviews: [], readingTheme: 'auto', readerSize: 2, highlights: [], notes: [], worship: defaultWorship(), rotation: defaultRotation(), athan: defaultAthan(), counts: [], myCounters: [], istighfarReminder: false, locale: 'en', theme: 'system', arabicSize: 'm', readingLayout: 'cards', voiceFollowConsent: false, places: { home: null, work: null, mosque: null }, smart: defaultSmart(), adhkarLog: [], detections: [], goal: 7, selectedSurahs: [112, 113, 114], cards: {}, attempts: [], days: {}, xp: 0, bookmarks: [], readPosition: { surah: 112, ayah: 1 }, lessonChecks: [], lessonHistory: [], session: null, audioConsent: false, reducedMotion: false, reminder: null, completedSessions: 0, recallSelfChecks: 0 }; }
+export function initialState(): AppState { return { version: 31, quranReciter: DEFAULT_RECITER, hifz: null, daysOff: [], tajweedColours: false, hijriOffset: 0, quranFont: 'madina', khatm: null, fajrAlarm: defaultFajrAlarm(), calendar: defaultCalendar(), highlightReviews: [], readingTheme: 'auto', readerSize: 2, highlights: [], notes: [], worship: defaultWorship(), rotation: defaultRotation(), athan: defaultAthan(), counts: [], myCounters: [], istighfarReminder: false, locale: 'en', theme: 'system', arabicSize: 'm', readingLayout: 'cards', voiceFollowConsent: false, places: { home: null, work: null, mosque: null }, smart: defaultSmart(), adhkarLog: [], detections: [], goal: 7, selectedSurahs: [112, 113, 114], cards: {}, attempts: [], days: {}, xp: 0, bookmarks: [], readPosition: { surah: 112, ayah: 1 }, lessonChecks: [], lessonHistory: [], session: null, audioConsent: false, reducedMotion: false, reminder: null, completedSessions: 0, recallSelfChecks: 0 }; }
 export function dayKey(time = Date.now()): string { const d = new Date(time); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
 export function calendarDistance(a: string, b: string): number { return Math.round((Date.parse(`${a}T12:00:00Z`) - Date.parse(`${b}T12:00:00Z`)) / 86400000); }
 export function streak(days: Record<string, number>, now = Date.now()): number { let cursor = new Date(now); if (!days[dayKey(now)])
@@ -499,7 +495,7 @@ export function validateState(raw: unknown): AppState {
     if (!raw || typeof raw !== 'object')
         throw new Error('Invalid save');
     const s = raw as Omit<AppState, 'quranFont' | 'khatm' | 'fajrAlarm' | 'calendar' | 'highlightReviews' | 'readingTheme' | 'readerSize' | 'highlights' | 'notes' | 'version' | 'theme' | 'arabicSize' | 'readingLayout' | 'voiceFollowConsent' | 'places' | 'smart' | 'adhkarLog' | 'detections' | 'athan' | 'counts' | 'health' | 'myCounters' | 'istighfarReminder' | 'rotation' | 'worship'> & { version: number; quranFont?: QuranFont; khatm?: Khatm | null; fajrAlarm?: FajrAlarm; calendar?: CalendarReminders; highlightReviews?: HighlightReview[]; readingTheme?: ReadingTheme; readerSize?: number; highlights?: Highlight[]; notes?: VerseNote[]; worship?: Worship; rotation?: DhikrRotation; istighfarReminder?: boolean; counts?: CounterCount[]; health?: LegacyHealthSettings; myCounters?: CustomCounter[]; athan?: AthanSettings; theme?: Theme; arabicSize?: ArabicSize; readingLayout?: ReadingLayout; voiceFollowConsent?: boolean; places?: AppState['places']; smart?: SmartSettings; adhkarLog?: AdhkarCompletion[]; detections?: Detection[] };
-    if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30].includes(s.version) || !['en', 'fr', 'ar'].includes(s.locale) || ![3, 7, 10].includes(s.goal))
+    if (!Number.isInteger(s.version) || s.version < 1 || s.version > STATE_VERSION || !['en', 'fr', 'ar'].includes(s.locale) || ![3, 7, 10].includes(s.goal))
         throw new Error('Unsupported save format');
     if (s.version >= 2 && !['system', 'light', 'dark'].includes(s.theme!))
         throw new Error('Invalid theme');
@@ -641,7 +637,7 @@ export function validateState(raw: unknown): AppState {
     if (s.version >= 30 && !isQuranReciter((s as { quranReciter?: unknown }).quranReciter))
         throw new Error('Invalid reciter');
     const { health: _legacySteps, ...kept } = s;
-    return structuredClone({ ...kept, version: 30, quranReciter: s.version < 30 ? DEFAULT_RECITER : (s as { quranReciter?: string }).quranReciter!, hifz: s.version < 28 ? null : (s as { hifz?: HifzSession | null }).hifz!, daysOff: s.version < 28 ? [] : (s as { daysOff?: number[] }).daysOff!, tajweedColours: s.version < 26 ? false : (s as { tajweedColours?: boolean }).tajweedColours!, hijriOffset: s.version < 25 ? 0 : (s as { hijriOffset?: AppState['hijriOffset'] }).hijriOffset!, quranFont: s.version < 22 ? 'madina' : s.quranFont!, khatm: s.version < 20 ? null : s.khatm!, fajrAlarm: s.version < 19 ? defaultFajrAlarm() : s.fajrAlarm!, calendar: s.version < 18 ? defaultCalendar() : s.version < 21 ? { ...s.calendar!, suhoor: false, iftar: false, occasions: defaultOccasions() } : s.version < 23 ? { ...s.calendar!, occasions: defaultOccasions() } : s.calendar!, highlightReviews: s.version < 18 ? [] : s.highlightReviews!, readingTheme: s.version < 17 ? 'auto' : s.readingTheme!, readerSize: s.version < 17 ? 2 : s.readerSize!, highlights: s.version < 16 ? [] : s.highlights!, notes: s.version < 16 ? [] : s.notes!, worship: s.version < 13 ? defaultWorship() : s.version < 27 ? { ...s.worship!, prefs: { ...s.worship!.prefs, tasbihTheme: s.version < 24 ? 'ring' : s.worship!.prefs.tasbihTheme, nightBeads: defaultNightBeads() } } : s.worship!, rotation: s.version < 12 ? defaultRotation() : s.rotation!, istighfarReminder: s.version < 11 ? false : s.istighfarReminder!, myCounters: s.version < 10 ? [] : s.myCounters!, counts: s.version < 9 ? [] : s.counts!, athan: s.version < 6 ? defaultAthan() : { ...(s.version < 7 ? { ...s.athan!, reciter: ATHAN_RECITERS[0]!, fajrReciter: ATHAN_RECITERS[0]!, custom: null, downloads: [], before: defaultBefore() } : s.version < 8 ? { ...s.athan!, downloads: [], before: defaultBefore() } : s.version < 14 ? { ...s.athan!, before: defaultBefore() } : s.athan!), awayChime: s.version < 15 ? false : s.athan!.awayChime }, places: s.version < 5 ? { home: null, work: null, mosque: null } : s.places!, smart: s.version < 5 ? defaultSmart() : s.smart!, adhkarLog: s.version < 5 ? [] : s.adhkarLog!, detections: s.version < 5 ? [] : s.detections!, voiceFollowConsent: s.version < 4 ? false : s.voiceFollowConsent!, theme: s.version === 1 ? 'system' : s.theme!, arabicSize: s.version < 3 ? 'm' : s.arabicSize!, readingLayout: s.version < 3 ? 'cards' : s.readingLayout! });
+    return structuredClone({ ...kept, version: 31, quranReciter: s.version < 30 ? DEFAULT_RECITER : (s as { quranReciter?: string }).quranReciter!, hifz: s.version < 28 ? null : (s as { hifz?: HifzSession | null }).hifz!, daysOff: s.version < 28 ? [] : (s as { daysOff?: number[] }).daysOff!, tajweedColours: s.version < 26 ? false : (s as { tajweedColours?: boolean }).tajweedColours!, hijriOffset: s.version < 25 ? 0 : (s as { hijriOffset?: AppState['hijriOffset'] }).hijriOffset!, quranFont: s.version < 22 ? 'madina' : s.quranFont!, khatm: s.version < 20 ? null : s.khatm!, fajrAlarm: s.version < 19 ? defaultFajrAlarm() : s.fajrAlarm!, calendar: s.version < 18 ? defaultCalendar() : s.version < 21 ? { ...s.calendar!, suhoor: false, iftar: false, occasions: defaultOccasions() } : s.version < 23 ? { ...s.calendar!, occasions: defaultOccasions() } : s.calendar!, highlightReviews: s.version < 18 ? [] : s.highlightReviews!, readingTheme: s.version < 17 ? 'auto' : s.readingTheme!, readerSize: s.version < 17 ? 2 : s.readerSize!, highlights: s.version < 16 ? [] : s.highlights!, notes: s.version < 16 ? [] : s.notes!, worship: s.version < 13 ? defaultWorship() : s.version < 31 ? { ...s.worship!, prefs: beadPrefs(s.worship!.prefs) } : s.worship!, rotation: s.version < 12 ? defaultRotation() : s.rotation!, istighfarReminder: s.version < 11 ? false : s.istighfarReminder!, myCounters: s.version < 10 ? [] : s.myCounters!, counts: s.version < 9 ? [] : s.counts!, athan: s.version < 6 ? defaultAthan() : { ...(s.version < 7 ? { ...s.athan!, reciter: ATHAN_RECITERS[0]!, fajrReciter: ATHAN_RECITERS[0]!, custom: null, downloads: [], before: defaultBefore() } : s.version < 8 ? { ...s.athan!, downloads: [], before: defaultBefore() } : s.version < 14 ? { ...s.athan!, before: defaultBefore() } : s.athan!), awayChime: s.version < 15 ? false : s.athan!.awayChime }, places: s.version < 5 ? { home: null, work: null, mosque: null } : s.places!, smart: s.version < 5 ? defaultSmart() : s.smart!, adhkarLog: s.version < 5 ? [] : s.adhkarLog!, detections: s.version < 5 ? [] : s.detections!, voiceFollowConsent: s.version < 4 ? false : s.voiceFollowConsent!, theme: s.version === 1 ? 'system' : s.theme!, arabicSize: s.version < 3 ? 'm' : s.arabicSize!, readingLayout: s.version < 3 ? 'cards' : s.readingLayout! });
 }
 
 /** Every ayah (as "surah:ayah") whose comparison key matches this one's, e.g. 109:3 and 109:5. */
