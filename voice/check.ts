@@ -40,7 +40,7 @@ async function handle(m: Inbound): Promise<void> {
         return;
     }
     if (!session || m.run !== current) return; // a run already stopped
-    if (m.type === 'audio') await session.pushAudio(m.samples, 16000);
+    if (m.type === 'audio') { await session.pushAudio(m.samples, 16000); post({ type: 'heard', run: m.run, ms: m.samples.length / 16 }); }
     else { await session.end(); post({ type: 'ended', run: m.run }); session.dispose(); session = null; }
 }
 // Stateful inference: one message at a time.

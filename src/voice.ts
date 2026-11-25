@@ -37,7 +37,11 @@ export async function connectCapture(ctx: AudioContext, source: MediaStreamAudio
         const n = new AudioWorkletNode(ctx, 'ayahflow-capture');
         n.port.onmessage = (e: MessageEvent<ArrayBuffer>) => onChunk(new Float32Array(e.data));
         source.connect(n);
-        return () => { n.port.close(); n.disconnect(); };
+        // Some WebViews only run a worklet that reaches the destination; the gain keeps it silent.
+        const mute = ctx.createGain();
+        mute.gain.value = 0;
+        n.connect(mute).connect(ctx.destination);
+        return () => { n.port.close(); n.disconnect(); mute.disconnect(); };
     }
     catch {
         const sp = ctx.createScriptProcessor(4096, 1, 1), resample = resampler(ctx.sampleRate);

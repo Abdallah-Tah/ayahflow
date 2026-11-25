@@ -9,7 +9,7 @@ export type FlagKind = 'wrong_word' | 'omitted_word' | 'added_word' | 'skipped_p
 export interface Flag { id: string; state: 'suspected' | 'confirmed' | 'resolved' | 'uncertain'; kind: FlagKind; ayah: number; word: number; at: number }
 export interface Passage { surah: number; from: number; to: number }
 export type ReciteStatus = 'loading' | 'listening' | 'finishing' | 'done';
-export interface Recite { status: ReciteStatus; passage: Passage; place: 'acquiring' | 'locked' | 'ambiguous' | 'lost'; ayah: number; word: number; flags: Flag[]; ended: '' | 'background' }
+export interface Recite { status: ReciteStatus; passage: Passage; place: 'acquiring' | 'locked' | 'ambiguous' | 'lost'; ayah: number; word: number; flags: Flag[]; ended: '' | 'background'; locked: boolean; peak: number; level: number; sent: number; heard: number }
 export type ReciteError = 'mic' | 'model';
 /** The single-file preview has no recogniser or model beside it. */
 export const reciteAvailable = INCLUDED && globalThis.location?.protocol !== 'file:';
@@ -26,6 +26,16 @@ export function passed(text: string, ayah: number, token: number, at: { ayah: nu
     return here >= 0 && token < ayahWords(text).length && token <= here;
 }
 
+/** Root mean square of one chunk: how loud the microphone is, for the meter and to tell silence from unrecognised speech. */
+export function loudness(samples: Float32Array): number { let sum = 0; for (const x of samples) sum += x * x; return samples.length ? Math.sqrt(sum / samples.length) : 0; }
+/** What the end of a run may claim: nothing is said about the recitation unless it was actually followed. */
+export function outcome(r: Pick<Recite, 'locked' | 'peak'>): 'checked' | 'silent' | 'lost' { return r.locked ? 'checked' : r.peak < .004 ? 'silent' : 'lost'; }
+/** Seconds of sound still waiting to be recognised. */
+export function behind(r: Pick<Recite, 'sent' | 'heard'>): number { return Math.max(0, (r.sent - r.heard) / 1000); }
+let drawing = 0;
+/** At most ten redraws a second: recognition needs the main thread more than the screen does. */
+function soon(): void { drawing ||= window.setTimeout(() => { drawing = 0; if (current) changed(); }, 100); }
+
 let current: Recite | null = null, changed: () => void = () => { }, failed: (e: ReciteError) => void = () => { };
 let engine: { postMessage(m: unknown): void } | null = null, ready: Promise<void> | null = null, rejectReady: (e: Error) => void = () => { };
 let stream: MediaStream | null = null, context: AudioContext | null = null, off: (() => void) | null = null, lock: { release(): Promise<void> } | null = null, run = 0, ending = 0;
@@ -33,12 +43,13 @@ const base = () => new URL('./voice/', document.baseURI);
 export const reciting = (): Recite | null => current;
 export const reciteListening = (): boolean => !!current && current.status !== 'done';
 
-type Message = { type: 'ready' } | { type: 'error'; message: string } | { type: 'ended'; run: number } | { type: 'place'; run: number; state: Recite['place']; ayah: number; word: number } | ({ type: 'flag'; run: number } & Flag);
+type Message = { type: 'ready' } | { type: 'error'; message: string } | { type: 'ended'; run: number } | { type: 'heard'; run: number; ms: number } | { type: 'place'; run: number; state: Recite['place']; ayah: number; word: number } | ({ type: 'flag'; run: number } & Flag);
 function onMessage(m: Message, resolve: () => void): void {
     if (m.type === 'ready') { resolve(); return; }
     if (m.type === 'error') { rejectReady(new Error(m.message)); if (current && current.status !== 'loading') fail('model'); return; }
     if (!current || m.run !== run) return;
-    if (m.type === 'place') { current.place = m.state; if (m.state === 'locked' && (m.ayah > current.ayah || (m.ayah === current.ayah && m.word > current.word))) { current.ayah = m.ayah; current.word = m.word; } }
+    if (m.type === 'heard') { current.heard += m.ms; soon(); return; }
+    if (m.type === 'place') { current.place = m.state; if (m.state === 'locked') current.locked = true; if (m.state === 'locked' && (m.ayah > current.ayah || (m.ayah === current.ayah && m.word > current.word))) { current.ayah = m.ayah; current.word = m.word; } soon(); return; }
     else if (m.type === 'flag') { const { id, state, kind, ayah, word, at } = m; current.flags = withFlag(current.flags, { id, state, kind, ayah, word, at }); }
     else if (m.type === 'ended') { clearTimeout(ending); current.status = 'done'; }
     changed();
@@ -66,9 +77,10 @@ export async function startRecite(passage: Passage, onChange: () => void, onErro
     if (!INCLUDED || reciteListening()) return;
     const mine = ++run;
     changed = onChange; failed = onError;
-    current = { status: 'loading', passage, place: 'acquiring', ayah: passage.from, word: 0, flags: [], ended: '' };
+    current = { status: 'loading', passage, place: 'acquiring', ayah: passage.from, word: 0, flags: [], ended: '', locked: false, peak: 0, level: 0, sent: 0, heard: 0 };
     const ctx = context = new AudioContext();
     void ctx.resume().catch(() => { });
+    ctx.addEventListener('statechange', () => { if (context === ctx && ctx.state !== 'running' && ctx.state !== 'closed') void ctx.resume().catch(() => { }); }); // iOS pauses audio when the microphone opens
     const asked = navigator.mediaDevices?.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
     changed();
     let s: MediaStream;
@@ -81,7 +93,12 @@ export async function startRecite(passage: Passage, onChange: () => void, onErro
     catch { if (run === mine) fail('model'); return; }
     if (run !== mine || !current) return;
     engine!.postMessage({ type: 'start', run: mine, ...passage });
-    const close = await connectCapture(ctx, ctx.createMediaStreamSource(s), new URL('capture-worklet.js', base()).href, samples => { if (run === mine && current?.status === 'listening') engine?.postMessage({ type: 'audio', run: mine, samples }); });
+    const close = await connectCapture(ctx, ctx.createMediaStreamSource(s), new URL('capture-worklet.js', base()).href, samples => {
+        if (run !== mine || current?.status !== 'listening') return;
+        current.level = loudness(samples); current.peak = Math.max(current.peak, current.level); current.sent += samples.length / 16;
+        engine?.postMessage({ type: 'audio', run: mine, samples });
+        soon();
+    });
     if (run !== mine || !current) { close(); return; }
     off = close;
     await ctx.resume().catch(() => { });

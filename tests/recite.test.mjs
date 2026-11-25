@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { shownFlags, withFlag, tokenOf, passed } from '../www/js/recite.js';
+import { shownFlags, withFlag, tokenOf, passed, outcome, loudness, behind } from '../www/js/recite.js';
 import { ayahWords, recitedWordIndices } from '../www/js/engine.js';
 import { tr } from '../www/js/i18n.js';
 import { verse } from '../www/js/data.js';
@@ -56,4 +56,15 @@ test('Drawing while reciting touches only what changed, so Stop is not replaced 
 test('The recogniser runs on the main thread, as in the standalone test run on the iPhone', () => {
     assert.doesNotMatch(src, /new Worker\(/);
     assert.match(src, /import\(new URL\('check\.js', base\(\)\)\.href\)/);
+});
+test('Nothing is claimed about a recitation that was not followed', () => {
+    assert.equal(outcome({ locked: false, peak: 0 }), 'silent'); assert.equal(outcome({ locked: false, peak: .05 }), 'lost'); assert.equal(outcome({ locked: true, peak: .05 }), 'checked');
+    assert.match(app, /end === 'checked' \? 'reciteNone' : end === 'silent' \? 'reciteSilent' : 'reciteNotFollowed'/);
+    assert.equal(loudness(new Float32Array([.5, -.5])), .5); assert.equal(loudness(new Float32Array(0)), 0);
+    assert.equal(behind({ sent: 5000, heard: 2000 }), 3); assert.equal(behind({ sent: 1, heard: 9 }), 0);
+});
+test('While reciting, words change by class only (no text redraw), and capture reaches the audio output', () => {
+    const mark = app.slice(app.indexOf('function markRecite'), app.indexOf('function drawRecite'));
+    assert.doesNotMatch(mark, /innerHTML/);
+    assert.match(read('src/voice.ts'), /n\.connect\(mute\)\.connect\(ctx\.destination\)/);
 });

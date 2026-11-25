@@ -30,7 +30,7 @@ import { khatmToday, startKhatm, endKhatm, setKhatmPage, turnedPage, KHATM_DAYS 
 import { dragIntent, mountLeaf, releaseCompletes, type Leaf } from './page-curl.js';
 import { pageBody, easyBody, readerTitle, readingStyles, quranFontChooser, pageFor, clampPage, toEndOfJuz, pageRunHead, pageRunFoot } from './mushaf.js';
 import { slotOf, slotRange, ayahOfMoment, upcomingMoments, RECITATIONS, recitation, daySummary, salahStreak, salahWeek, salahInsights, anyTasbihDone, salahReminders, salahDay } from './worship.js';
-import { reciteAvailable, reciting, reciteListening, startRecite, stopRecite, closeRecite, shownFlags, tokenOf, passed } from './recite.js';
+import { reciteAvailable, reciting, reciteListening, startRecite, stopRecite, closeRecite, shownFlags, tokenOf, passed, outcome, behind } from './recite.js';
 import { voiceManifest, startFollowing, stopFollowing, releaseFollowing, followingActive, type FollowEvent } from './voice.js';
 type PrayerTab = 'today' | 'history' | 'times' | 'qibla';
 type View = 'today' | 'practice' | 'quran' | 'reader' | 'session' | 'result' | 'tajweed' | 'lesson' | 'recite' | 'progress' | 'settings' | 'adhkar' | 'moment' | 'reminders' | 'prayer' | 'counter' | 'rotation' | 'tasbih' | 'verses' | 'recitations' | 'review' | 'wake' | 'khatm' | 'names' | 'hifz' | 'occasions' | 'eid' | 'zakat' | 'hadith';
@@ -1326,28 +1326,55 @@ function hifzVerse(h: HifzSession, a: number, answers: Map<number, boolean>): st
     return `<div class="hifz-verse ${current ? 'current' : ''}"><p class="arabic hifz-ayah" lang="ar" dir="rtl" data-surah="${h.surah}" data-ayah="${a}">${words} ${marker(a)}</p><div class="row gap8 wrap">${state_}${hidden}${repeat}</div>${assess}</div>`;
 }
 /** The recitation check (experimental): the app's own text, dimmed or hidden until it is recited, and what sounded different. */
-function reciteParts(): Record<'rc-status' | 'rc-text' | 'rc-foot' | 'rc-flags', string> {
-    const r = reciting()!, { surah, from, to } = r.passage, flags = shownFlags(r.flags), level = hifzNow().level, live = r.status === 'listening';
-    const status = r.status === 'loading' ? t('reciteLoading') : r.status === 'finishing' ? t('reciteFinishing') : r.status === 'done' ? t(r.ended === 'background' ? 'reciteLeft' : 'reciteDone') : t(r.place === 'locked' ? 'reciteFollowing' : r.place === 'acquiring' ? 'reciteListening' : 'reciteLost');
-    const marked = new Set(flags.map(f => `${f.ayah}:${tokenOf(verse(surah, f.ayah), f.word)}`));
-    const text = Array.from({ length: to - from + 1 }, (_, i) => from + i).map(a => { const v = verse(surah, a); return ayahWords(v).map((w, i) => { const done = r.status === 'done' || passed(v, a, i, r); return `<span class="rc-word ${done ? 'done' : hiddenWord(i, level) ? 'hid' : ''} ${marked.has(`${a}:${i}`) ? 'flag' : ''}">${escapeHtml(w)}</span>`; }).join(' ') + ` ${marker(a)}`; }).join(' ');
-    const list = flags.length ? flags.map(f => { const v = verse(surah, f.ayah), w = ayahWords(v)[tokenOf(v, f.word)] ?? ''; return `<li><span class="arabic" lang="ar" dir="rtl">${escapeHtml(w)}</span><span class="small">${t('recite_' + f.kind)} · <bdi dir="ltr">${surah}:${f.ayah}</bdi></span></li>`; }).join('') : `<li class="small muted">${t(r.status === 'done' ? 'reciteNone' : 'reciteWaiting')}</li>`;
-    const foot = r.status === 'done' ? `<div class="stack mt12">${actionButton('recite-check', `${ic('mic', 16)} ${t('reciteAgain')}`, 'button primary full')}${actionButton('recite-close', t('reciteClose'), 'button secondary full')}</div>` : actionButton('recite-stop', `${ic('stop', 16)} ${t('followStop')}`, 'button primary full mt12', r.status === 'finishing' ? 'disabled' : '');
-    return { 'rc-status': `${live ? '<span class="live-dot listening" aria-hidden="true"></span> ' : ''}${status}`, 'rc-text': text, 'rc-foot': foot, 'rc-flags': list };
+function reciteParts(): Record<'rc-status' | 'rc-foot' | 'rc-flags', string> {
+    const r = reciting()!, { surah } = r.passage, flags = shownFlags(r.flags), end = outcome(r);
+    const status = r.status === 'loading' ? t('reciteLoading') : r.status === 'finishing' ? t('reciteFinishing')
+        : r.status === 'done' ? (r.ended === 'background' ? t('reciteLeft') : t('reciteDone')) + (end === 'checked' ? ` ${t('reciteReached').replace('{n}', `${surah}:${r.ayah}`)}` : '')
+        : behind(r) > 2 ? t('reciteBehind') : !r.locked && r.sent > 4000 && r.peak < .004 ? t('reciteNoSound') : t(r.place === 'locked' ? 'reciteFollowing' : r.place === 'acquiring' ? 'reciteListening' : 'reciteLost');
+    const list = flags.length ? flags.map(f => { const v = verse(surah, f.ayah), w = ayahWords(v)[tokenOf(v, f.word)] ?? ''; return `<li><span class="arabic" lang="ar" dir="rtl">${escapeHtml(w)}</span><span class="small">${t('recite_' + f.kind)} · <bdi dir="ltr">${surah}:${f.ayah}</bdi></span></li>`; }).join('')
+        : `<li class="small muted">${t(r.status !== 'done' ? 'reciteWaiting' : end === 'checked' ? 'reciteNone' : end === 'silent' ? 'reciteSilent' : 'reciteNotFollowed')}</li>`;
+    const foot = r.status === 'done' ? `<div class="stack mt12">${actionButton('recite-check', `${ic('mic', 16)} ${t('reciteAgain')}`, 'button primary full')}${actionButton('recite-close', t('reciteClose'), 'button secondary full')}</div>` : actionButton('recite-stop', `${ic('stop', 16)} ${t('followStop')}`, 'button primary full', r.status === 'finishing' ? 'disabled' : '');
+    return { 'rc-status': `${r.status === 'listening' ? '<span class="live-dot listening" aria-hidden="true"></span> ' : ''}${status}`, 'rc-foot': foot, 'rc-flags': list };
 }
-let drawnParts: ReturnType<typeof reciteParts> | null = null;
+let drawnParts: ReturnType<typeof reciteParts> | null = null, drawnAt = '';
 function reciteCheck(): string {
-    const p = drawnParts = reciteParts();
-    return `<p class="small gold" id="rc-status" role="status" aria-live="polite">${p['rc-status']}</p><p class="arabic rc-text" id="rc-text" lang="ar" dir="rtl">${p['rc-text']}</p><div id="rc-foot">${p['rc-foot']}</div><h2 class="section-title mt20">${t('reciteFlags')}</h2><ul class="rc-flags" id="rc-flags" aria-live="polite">${p['rc-flags']}</ul><p class="tiny muted mt12">${t('reciteHonest')}</p>`;
+    const p = drawnParts = reciteParts(), { surah, from, to } = reciting()!.passage;
+    drawnAt = '';
+    requestAnimationFrame(markRecite);
+    const text = Array.from({ length: to - from + 1 }, (_, i) => from + i).map(a => `<span class="rc-ayah" data-a="${a}">${ayahWords(verse(surah, a)).map((w, i) => `<span class="rc-word" data-w="${i}">${escapeHtml(w)}</span>`).join(' ')} ${marker(a)}</span>`).join(' ');
+    return `<div class="rc-bar"><p class="small" id="rc-status" role="status" aria-live="polite">${p['rc-status']}</p><div class="rc-level" aria-hidden="true"><i id="rc-level"></i></div><div id="rc-foot">${p['rc-foot']}</div></div><p class="arabic rc-text" id="rc-text" lang="ar" dir="rtl">${text}</p><h2 class="section-title mt20">${t('reciteFlags')}</h2><ul class="rc-flags" id="rc-flags" aria-live="polite">${p['rc-flags']}</ul><p class="tiny muted mt12">${t('reciteHonest')}</p>`;
+}
+/** Marks the words in place (classes only) and keeps the word being recited on screen. */
+function markRecite(): void {
+    const r = reciting(), text = root.querySelector('#rc-text');
+    if (!r || !text) return;
+    const { surah } = r.passage, level = hifzNow().level, flags = shownFlags(r.flags), key = `${r.ayah}:${r.word}:${r.status === 'done'}:${flags.length}`;
+    if (key === drawnAt) return;
+    drawnAt = key;
+    const marked = new Set(flags.map(f => `${f.ayah}:${tokenOf(verse(surah, f.ayah), f.word)}`)), over = r.status === 'done';
+    let now: HTMLElement | null = null;
+    text.querySelectorAll<HTMLElement>('.rc-ayah').forEach(el => {
+        const a = Number(el.dataset.a), v = verse(surah, a), here = a === r.ayah && r.word > 0 ? tokenOf(v, r.word) : -1;
+        el.classList.toggle('now', !over && here >= 0);
+        el.querySelectorAll<HTMLElement>('.rc-word').forEach((w, i) => {
+            const done = passed(v, a, i, r);
+            w.classList.toggle('done', done); w.classList.toggle('now', !over && i === here); w.classList.toggle('hid', !done && !over && hiddenWord(i, level)); w.classList.toggle('flag', marked.has(`${a}:${i}`));
+            if (!over && i === here) now = w;
+        });
+    });
+    if (now) { const box = (now as HTMLElement).getBoundingClientRect(), bar = root.querySelector('.rc-bar')!.getBoundingClientRect(); if (box.top < bar.bottom + 12 || box.bottom > innerHeight - 170) (now as HTMLElement).scrollIntoView({ behavior: state.reducedMotion ? 'instant' : 'smooth', block: 'center' }); }
 }
 /** Redraws only the parts that changed: the page keeps its scroll, and Stop is never replaced under a finger. */
 function drawRecite(): void {
-    const el = root.querySelector('#recite-check');
+    const el = root.querySelector('#recite-check'), r = reciting();
     if (view !== 'hifz') return;
-    if (!el || !reciting() || !drawnParts) { render(); return; }
+    if (!el || !r || !drawnParts) { render(); return; }
     const next = reciteParts();
     for (const k of Object.keys(next) as (keyof typeof next)[]) if (next[k] !== drawnParts[k]) root.querySelector(`#${k}`)!.innerHTML = next[k];
     drawnParts = next;
+    const meter = root.querySelector<HTMLElement>('#rc-level');
+    if (meter) meter.style.transform = `scaleX(${r.status === 'listening' ? Math.min(1, Math.sqrt(r.level) * 2.2).toFixed(2) : 0})`;
+    markRecite();
 }
 async function openRecite(): Promise<void> {
     if (!reciteAvailable || reciteListening()) return;
