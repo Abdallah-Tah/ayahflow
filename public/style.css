@@ -535,18 +535,18 @@ html[data-quran-font=amiri]{--quran-face:'AyahFlow Quran Amiri'}
 .r-page .r-bar{top:0}.r-page .r-foot{bottom:0}
 .r-page .r-surface{margin:0;border-radius:0;box-shadow:none;padding-top:calc(4px + env(safe-area-inset-top,0px));padding-bottom:calc(2px + var(--safe-bottom))}
 
-/* ---- The tasbih (v31): a strand of beads on black, whatever the app theme. The whole stage is one tap target. ---- */
+/* ---- The tasbih (v31): a strand of beads on the app's own paper, cream in light mode and deep green in dark. The whole stage is one tap target. ---- */
 .tasbih-view .bottom-nav{display:none}
-.tasbih-view .app-header{position:fixed;left:50%;transform:translateX(-50%);width:100%;max-width:480px;pointer-events:none;background:transparent;-webkit-backdrop-filter:none;backdrop-filter:none;border:0;--text:#f3f0e7;--muted:#d7d3c6;--line:rgb(243 240 231 / .28);--gold:#d9bb79;color:#f3f0e7}
-.tasbih-view .app-header .icon-button{pointer-events:auto;background:rgb(16 16 14 / .55)}.tasbih-view .header-wordmark{visibility:hidden}
+.tasbih-view .app-header{position:fixed;left:50%;transform:translateX(-50%);width:100%;max-width:480px;pointer-events:none;background:transparent;-webkit-backdrop-filter:none;backdrop-filter:none;border:0;--text:var(--paper-text);--muted:var(--paper-muted);--line:var(--paper-line);--gold:var(--paper-gold);--tint:var(--paper-tint);color:var(--text)}
+.tasbih-view .app-header .icon-button{pointer-events:auto;background:var(--paper-bg)}.tasbih-view .header-wordmark{visibility:hidden}
 .tasbih-view .main{padding-top:0;--tasbih-gutter:22px}.tasbih-view .main>.temporary-banner{position:relative}
 @media(max-width:360px){.tasbih-view .main{--tasbih-gutter:16px}}
-.tasbih-stage{--text:#f0e4c4;--muted:#aaa28c;--gold:#d9a95c;--gold-bright:#efdcad;position:relative;overflow:hidden;margin-inline:calc(var(--tasbih-gutter) * -1);min-height:100vh;display:flex;flex-direction:column;padding:calc(64px + env(safe-area-inset-top,0px)) var(--tasbih-gutter) calc(18px + var(--safe-bottom,0px));background:#050504;color:var(--text);-webkit-user-select:none;user-select:none;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.tasbih-stage{--text:var(--paper-text);--muted:var(--paper-muted);--gold:var(--paper-gold);--gold-bright:var(--paper-gold-bright);position:relative;overflow:hidden;margin-inline:calc(var(--tasbih-gutter) * -1);min-height:100vh;display:flex;flex-direction:column;padding:calc(64px + env(safe-area-inset-top,0px)) var(--tasbih-gutter) calc(18px + var(--safe-bottom,0px));background:var(--paper-bg);color:var(--text);-webkit-user-select:none;user-select:none;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 .tasbih-tap{position:absolute;inset:0;z-index:1;width:100%;height:100%;cursor:pointer}.tasbih-tap:disabled{cursor:default}.tasbih-tap:focus-visible{outline:0}.kbd .tasbih-tap:focus-visible{outline:2px solid var(--gold-bright);outline-offset:-6px}
 .tasbih-wait .tasbih-stage>*,.tasbih-wait .app-header{visibility:hidden}
 .tasbih-cord{position:absolute;inset:0;pointer-events:none;-webkit-mask-image:linear-gradient(transparent 5%,#000 22%,#000 80%,transparent);mask-image:linear-gradient(transparent 5%,#000 22%,#000 80%,transparent)}.tasbih-cord canvas{display:block;position:absolute;inset:0;width:100%;height:100%}
 .tasbih-top,.tasbih-words,.tasbih-foot,.tasbih-stage>.tasbih-text{position:relative;z-index:2;pointer-events:none}.tasbih-stage :is(.tasbih-link,.tasbih-switch,.tasbih-act,.fav){pointer-events:auto}
-.tasbih-top{display:flex;align-items:center;justify-content:space-between;gap:10px}.tasbih-top>.tasbih-link{max-width:60%}.tasbih-top .fav{flex:none;background:rgb(16 16 14 / .55);color:var(--gold);border-color:rgb(217 169 92 / .3)}
+.tasbih-top{display:flex;align-items:center;justify-content:space-between;gap:10px}.tasbih-top>.tasbih-link{max-width:60%;display:block}.tasbih-top .fav{flex:none;background:var(--paper-bg);color:var(--gold);border-color:rgb(var(--paper-tint) / .4)}
 .tasbih-link,.tasbih-switch,.tasbih-act{display:inline-flex;align-items:center;gap:6px;min-height:44px;font-size:var(--fs-2xs);letter-spacing:1.6px;text-transform:uppercase;color:var(--muted);text-align:start}:lang(ar) :is(.tasbih-link,.tasbih-switch,.tasbih-act,.tasbih-of,.tasbih-all){letter-spacing:0}
 .tasbih-stage :is(.tasbih-link,.tasbih-switch,.tasbih-act):focus-visible{outline:2px solid var(--gold-bright);outline-offset:2px}
 .tasbih-row{flex:1;display:flex;align-items:center;min-height:330px}.tasbih-stage.long .tasbih-row{position:relative;margin-inline:calc(var(--tasbih-gutter) * -1);padding-inline:var(--tasbih-gutter)}

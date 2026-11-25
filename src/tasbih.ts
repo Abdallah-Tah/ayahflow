@@ -153,7 +153,7 @@ export interface TasbihFrame { key: string; count: number; strand: Strand; beads
 let frame: TasbihFrame | null = null, stage: HTMLElement | null = null, canvas: HTMLCanvasElement | null = null;
 let watch: ResizeObserver | null = null, raf = 0, listening = false;
 let shown = 0, from = 0, target = 0, began = 0, length = 0, endedAt = 0;
-let cw = 0, ch = 0, cx = 0, dpr = 1, geo: Geometry | null = null;
+let cw = 0, ch = 0, cx = 0, dpr = 1, ground = '15,51,38', geo: Geometry | null = null;
 const reducedMotion = () => !!frame?.still || matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** Measures the stage. The gap is beside the count, so a tap pulls a bead past the number it raises. */
@@ -165,7 +165,9 @@ function fit(): void {
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     const bead = Math.max(64, Math.min(104, cw * .225)), gap = bead * 1.55, mid = words.top - box.top + words.height / 2;
     geo = { bead, gapTop: mid - gap / 2, gapBottom: mid + gap / 2, height: ch };
-    cx = getComputedStyle(stage).direction === 'rtl' ? cw * .29 : cw * .71;
+    const look = getComputedStyle(stage);
+    ground = look.backgroundColor.match(/\d+/g)?.slice(0, 3).join(',') ?? ground;
+    cx = look.direction === 'rtl' ? cw * .29 : cw * .71;
 }
 function drawCord(g: CanvasRenderingContext2D): void {
     const w = 5;
@@ -199,9 +201,9 @@ function draw(now: number): void {
     for (const p of layoutStrand(shown, f.strand, geo)) {
         if (p.piece) drawPiece(g, p, d, ended && p.k === target ? (reducedMotion() ? .5 : Math.max(.4, 1 - age)) : 0);
         g.drawImage(sprites[((p.k * 3) % VARIANTS + VARIANTS) % VARIANTS]!, cx - d / 2, p.y - d / 2, d, d);
-        // Beads further from the gap fall into shade, so the eye rests where the count happens.
+        // Beads further from the gap fade into the page, so the eye rests where the count happens.
         const away = Math.max(geo.gapTop - p.y, p.y - geo.gapBottom, 0) / (d * 4.2);
-        if (away > .12) { g.fillStyle = `rgba(5,5,4,${Math.min(.72, away * .6).toFixed(3)})`; g.beginPath(); g.arc(cx, p.y, d / 2, 0, 7); g.fill(); }
+        if (away > .12) { g.fillStyle = `rgba(${ground},${Math.min(.72, away * .6).toFixed(3)})`; g.beginPath(); g.arc(cx, p.y, d / 2, 0, 7); g.fill(); }
     }
 }
 function loop(now: number): void {
@@ -277,4 +279,6 @@ function listen(): void {
     listening = true;
     window.addEventListener('resize', () => { if (stage && frame) { fit(); draw(performance.now()); } });
     document.addEventListener('visibilitychange', () => { if (frame) settle(); });
+    // Light or dark can change while the stage is open (a system setting): the fade follows the new page.
+    new MutationObserver(() => { if (stage && frame) { fit(); draw(performance.now()); } }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 }

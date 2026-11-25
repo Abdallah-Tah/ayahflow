@@ -99,3 +99,12 @@ test('Names and labels exist in three languages', () => {
 test('Completion: the counter says Completed with the total and offers Done', () => {
     assert.match(app, /completed: done \}\)/); assert.match(app, /actionButton\('back', t\('tasbihDoneAction'\)/); assert.match(app, /disabled: done \|\| tasbihPaused/);
 });
+test('the stage takes its ground and ink from the app theme, in light and dark', () => {
+    const stage = css.match(/\.tasbih-stage\{[^}]*\}/g).find(r => r.includes('min-height:100vh'));
+    assert.match(stage, /background:var\(--paper-bg\)/);
+    for (const k of ['text', 'muted', 'gold', 'gold-bright']) assert.ok(stage.includes(`--${k}:var(--paper-${k})`), k);
+    const own = css.split('\n').filter(l => l.startsWith('.tasbih-')).filter(l => /#050504|rgb\(16 16 14/.test(l));
+    assert.deepEqual(own, []);
+    assert.doesNotMatch(draws, /rgba\(5,5,4/);
+    assert.match(draws, /attributeFilter: \['data-theme'\]/);
+});
