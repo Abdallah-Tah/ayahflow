@@ -108,6 +108,10 @@ npm run build         # includes www/voice/ when the model is present
 
 Builds without the model hide the feature. The single-file preview never includes it.
 
+### Check my recitation (experimental, owner test builds)
+
+In Memorise, an optional on-device check ([Tilawa](https://github.com/yazinsai/tilawa) 1.0 preview, lite model, CC BY 4.0) listens after a tap and a consent, follows the chosen ayahs and points out words that sounded missed, extra, different or skipped. It is a hint that can be wrong, Hafs only, and says nothing about Tajweed or pronunciation. No audio or result is saved or sent, and nothing enters the reviews. `npm run recite:fetch` (25 MB, checksum-pinned) includes it; `AYAHFLOW_RECITE=0 npm run build` leaves it out. See `docs/RIGHTS-INVENTORY.md` before distributing it. Added 2026-11-24 at the owner's request, after the no-new-features rule.
+
 ### Intentionally not claimed
 
 There is **no automatic Tajweed or makhraj scoring**, transcript, phoneme assessment, AI teacher, or certification. Voice following only tracks your place. “Hidden-text recall” is the learner's own assessment. Multiple-choice success does not establish correct pronunciation or complete memorization.

@@ -31,7 +31,7 @@ function resampler(rate: number): (input: Float32Array, out: number[]) => void {
     };
 }
 /** AudioWorklet capture, falling back to ScriptProcessor where a WebView's worklet fails or stalls. */
-async function connectCapture(ctx: AudioContext, source: MediaStreamAudioSourceNode, workletUrl: string, onChunk: (samples: Float32Array) => void): Promise<() => void> {
+export async function connectCapture(ctx: AudioContext, source: MediaStreamAudioSourceNode, workletUrl: string, onChunk: (samples: Float32Array) => void): Promise<() => void> {
     try {
         await Promise.race([ctx.audioWorklet.addModule(workletUrl), new Promise((_, reject) => setTimeout(() => reject(new Error('worklet timeout')), WORKLET_TIMEOUT_MS))]);
         const n = new AudioWorkletNode(ctx, 'ayahflow-capture');

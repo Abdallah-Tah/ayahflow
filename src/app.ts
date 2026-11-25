@@ -30,6 +30,7 @@ import { khatmToday, startKhatm, endKhatm, setKhatmPage, turnedPage, KHATM_DAYS 
 import { dragIntent, mountLeaf, releaseCompletes, type Leaf } from './page-curl.js';
 import { pageBody, easyBody, readerTitle, readingStyles, quranFontChooser, pageFor, clampPage, toEndOfJuz, pageRunHead, pageRunFoot } from './mushaf.js';
 import { slotOf, slotRange, ayahOfMoment, upcomingMoments, RECITATIONS, recitation, daySummary, salahStreak, salahWeek, salahInsights, anyTasbihDone, salahReminders, salahDay } from './worship.js';
+import { reciteAvailable, reciting, reciteListening, startRecite, stopRecite, closeRecite, shownFlags, tokenOf, passed } from './recite.js';
 import { voiceManifest, startFollowing, stopFollowing, releaseFollowing, followingActive, type FollowEvent } from './voice.js';
 type PrayerTab = 'today' | 'history' | 'times' | 'qibla';
 type View = 'today' | 'practice' | 'quran' | 'reader' | 'session' | 'result' | 'tajweed' | 'lesson' | 'recite' | 'progress' | 'settings' | 'adhkar' | 'moment' | 'reminders' | 'prayer' | 'counter' | 'rotation' | 'tasbih' | 'verses' | 'recitations' | 'review' | 'wake' | 'khatm' | 'names' | 'hifz' | 'occasions' | 'eid' | 'zakat' | 'hadith';
@@ -1324,7 +1325,43 @@ function hifzVerse(h: HifzSession, a: number, answers: Map<number, boolean>): st
     const assess = current ? `<p class="small mt12">${t('hifzAsk')}</p><div class="row gap8">${actionButton('hifz-assess', t('again'), 'button secondary grow', `data-ayah="${a}" data-correct="false"`)}${actionButton('hifz-assess', t('remembered'), 'button primary grow', `data-ayah="${a}" data-correct="true"`)}</div>` : '';
     return `<div class="hifz-verse ${current ? 'current' : ''}"><p class="arabic hifz-ayah" lang="ar" dir="rtl" data-surah="${h.surah}" data-ayah="${a}">${words} ${marker(a)}</p><div class="row gap8 wrap">${state_}${hidden}${repeat}</div>${assess}</div>`;
 }
+/** The recitation check (experimental): the app's own text, dimmed or hidden until it is recited, and what sounded different. */
+function reciteParts(): Record<'rc-status' | 'rc-text' | 'rc-foot' | 'rc-flags', string> {
+    const r = reciting()!, { surah, from, to } = r.passage, flags = shownFlags(r.flags), level = hifzNow().level, live = r.status === 'listening';
+    const status = r.status === 'loading' ? t('reciteLoading') : r.status === 'finishing' ? t('reciteFinishing') : r.status === 'done' ? t(r.ended === 'background' ? 'reciteLeft' : 'reciteDone') : t(r.place === 'locked' ? 'reciteFollowing' : r.place === 'acquiring' ? 'reciteListening' : 'reciteLost');
+    const marked = new Set(flags.map(f => `${f.ayah}:${tokenOf(verse(surah, f.ayah), f.word)}`));
+    const text = Array.from({ length: to - from + 1 }, (_, i) => from + i).map(a => { const v = verse(surah, a); return ayahWords(v).map((w, i) => { const done = r.status === 'done' || passed(v, a, i, r); return `<span class="rc-word ${done ? 'done' : hiddenWord(i, level) ? 'hid' : ''} ${marked.has(`${a}:${i}`) ? 'flag' : ''}">${escapeHtml(w)}</span>`; }).join(' ') + ` ${marker(a)}`; }).join(' ');
+    const list = flags.length ? flags.map(f => { const v = verse(surah, f.ayah), w = ayahWords(v)[tokenOf(v, f.word)] ?? ''; return `<li><span class="arabic" lang="ar" dir="rtl">${escapeHtml(w)}</span><span class="small">${t('recite_' + f.kind)} · <bdi dir="ltr">${surah}:${f.ayah}</bdi></span></li>`; }).join('') : `<li class="small muted">${t(r.status === 'done' ? 'reciteNone' : 'reciteWaiting')}</li>`;
+    const foot = r.status === 'done' ? `<div class="stack mt12">${actionButton('recite-check', `${ic('mic', 16)} ${t('reciteAgain')}`, 'button primary full')}${actionButton('recite-close', t('reciteClose'), 'button secondary full')}</div>` : actionButton('recite-stop', `${ic('stop', 16)} ${t('followStop')}`, 'button primary full mt12', r.status === 'finishing' ? 'disabled' : '');
+    return { 'rc-status': `${live ? '<span class="live-dot listening" aria-hidden="true"></span> ' : ''}${status}`, 'rc-text': text, 'rc-foot': foot, 'rc-flags': list };
+}
+let drawnParts: ReturnType<typeof reciteParts> | null = null;
+function reciteCheck(): string {
+    const p = drawnParts = reciteParts();
+    return `<p class="small gold" id="rc-status" role="status" aria-live="polite">${p['rc-status']}</p><p class="arabic rc-text" id="rc-text" lang="ar" dir="rtl">${p['rc-text']}</p><div id="rc-foot">${p['rc-foot']}</div><h2 class="section-title mt20">${t('reciteFlags')}</h2><ul class="rc-flags" id="rc-flags" aria-live="polite">${p['rc-flags']}</ul><p class="tiny muted mt12">${t('reciteHonest')}</p>`;
+}
+/** Redraws only the parts that changed: the page keeps its scroll, and Stop is never replaced under a finger. */
+function drawRecite(): void {
+    const el = root.querySelector('#recite-check');
+    if (view !== 'hifz') return;
+    if (!el || !reciting() || !drawnParts) { render(); return; }
+    const next = reciteParts();
+    for (const k of Object.keys(next) as (keyof typeof next)[]) if (next[k] !== drawnParts[k]) root.querySelector(`#${k}`)!.innerHTML = next[k];
+    drawnParts = next;
+}
+async function openRecite(): Promise<void> {
+    if (!reciteAvailable || reciteListening()) return;
+    if (!reciteConsent && !await confirmAction(t('reciteConsent'))) return;
+    reciteConsent = true;
+    stopAudio();
+    const h = reciting()?.passage ?? hifzNow();
+    void startRecite({ surah: h.surah, from: h.from, to: h.to }, drawRecite, e => { render(); toast(t(e === 'mic' ? 'micError' : 'reciteError')); }).catch(() => { closeRecite(); render(); toast(t('reciteError')); });
+    render();
+}
+/** Asked once each time the app is opened; never saved, and separate from the voice-following consent. */
+let reciteConsent = false;
 function hifzView(): string {
+    if (reciting()) { const p = reciting()!.passage, s = chapter(p.surah); return `<p class="eyebrow mt12">${t('experimental')}</p><h1 class="page-title">${t('reciteTitle')}</h1><p class="page-sub">${escapeHtml(state.locale === 'ar' ? s.ar : s.name)} <bdi dir="ltr">${p.surah}:${p.from}${p.to > p.from ? `–${p.to}` : ''}</bdi></p><section id="recite-check">${reciteCheck()}</section>`; }
     const h = hifzNow(), c = chapter(h.surah), name = (s: typeof c) => escapeHtml(state.locale === 'ar' ? s.ar : s.name);
     const seg = (action: string, values: readonly number[], current: number, label: (n: number) => string) => `<div class="segment wrap" role="group">${values.map(v => `<button data-action="${action}" data-v="${v}" class="${current === v ? 'active' : ''}" aria-pressed="${current === v}">${label(v)}</button>`).join('')}</div>`;
     const pick = `<label class="select-row">${ic('book', 16)}<span class="grow small">${t('surah')}</span><select id="hifz-surah" aria-label="${t('surah')}">${SURAH_DATA.map(s => `<option value="${s.id}" ${s.id === h.surah ? 'selected' : ''}>${s.id}. ${name(s)}</option>`).join('')}</select></label><div class="row mt12 hifz-range"><label class="grow small">${t('hifzFrom')}<input id="hifz-from" type="number" inputmode="numeric" min="1" max="${c.count}" value="${h.from}"></label><label class="grow small">${t('hifzTo')}<input id="hifz-to" type="number" inputmode="numeric" min="1" max="${c.count}" value="${h.to}"></label></div><p class="tiny muted mt8">${t('hifzMax').replace('{n}', num(HIFZ_MAX_AYAHS))}</p>`;
@@ -1338,7 +1375,7 @@ function hifzView(): string {
         : `<p class="small muted mb8">${name(c)} <bdi dir="ltr">${h.surah}:${h.from}${h.to > h.from ? `–${h.to}` : ''}</bdi> · ${t('hifzProgress').replace('{n}', num(h.at - h.from + 1)).replace('{total}', num(all.length))}</p>`;
     const toggle = h.done || all.length === 1 ? '' : actionButton('hifz-whole', t(hifzWhole ? 'hifzOneAtATime' : 'hifzWholePassage'), 'button subtle mb8');
     const hard = difficultItems(state), difficult = hard.length ? `<section class="settings-section"><h2>${t('difficultTitle')}</h2><p class="small muted">${t('difficultSub')}</p><div class="chip-wrap mt8">${hard.map(x => `<span class="range-chip"><bdi dir="ltr">${x.surah}:${x.ayah}</bdi></span>`).join('')}</div>${actionButton('practise-difficult', `${ic('loop', 15)} ${t('difficultPractise')}`, 'button secondary full mt12')}</section>` : '';
-    return `${artHero('hifz_practice', t('quran'), t('hifzTitle'))}<p class="page-sub">${t('hifzSub')}</p><section class="settings-section"><h2>${t('hifzWhat')}</h2>${pick}</section><section class="settings-section"><h2>${t('hifzListen')}</h2>${listen}</section><section class="settings-section"><h2>${t('hifzTest')}</h2>${seg('hifz-level', HIFZ_LEVELS, h.level, n => t(levels[n]!))}${place}${toggle}${shown.map(a => hifzVerse(h, a, answers)).join('')}<p class="tiny muted mt12">${t('hifzHonest')}</p></section>${difficult}`;
+    return `${artHero('hifz_practice', t('quran'), t('hifzTitle'))}<p class="page-sub">${t('hifzSub')}</p><section class="settings-section"><h2>${t('hifzWhat')}</h2>${pick}</section><section class="settings-section"><h2>${t('hifzListen')}</h2>${listen}</section><section class="settings-section"><h2>${t('hifzTest')}</h2>${seg('hifz-level', HIFZ_LEVELS, h.level, n => t(levels[n]!))}${place}${reciteAvailable ? `<button class="feature-wide row mb16" data-action="recite-check"><span class="gold">${ic('mic', 20)}</span><span class="grow"><span class="tiny muted">${t('experimental')}</span><h3>${t('reciteTitle')}</h3><span class="small muted">${t('reciteCheckSub')}</span></span></button>` : ''}${toggle}${shown.map(a => hifzVerse(h, a, answers)).join('')}<p class="tiny muted mt12">${t('hifzHonest')}</p></section>${difficult}`;
 }
 async function setHifzRange(): Promise<void> {
     const h = hifzNow(), surah = Number(document.querySelector<HTMLSelectElement>('#hifz-surah')?.value ?? h.surah), same = surah === h.surah;
@@ -1814,7 +1851,7 @@ let drawnView: View | null = null;
 function render(): void { const same = drawnView === view; drawnView = view; applyTheme(); document.documentElement.lang = state.locale; document.documentElement.dir = state.locale === 'ar' ? 'rtl' : 'ltr'; document.body.classList.toggle('reduced-motion', state.reducedMotion); document.body.classList.toggle('audio-playing', audioState === 'playing'); const reading = view === 'reader'; document.body.classList.toggle('reading', reading); const was = reading ? root.querySelector<HTMLElement>('.r-page .r-surface') : null, kept = was ? { page: Number(was.querySelector<HTMLElement>('.q-page')?.dataset.page), top: was.scrollTop } : null; root.innerHTML = `<div class="app-shell${reading ? ' reading-shell' : ''}">${reading ? '' : header()}${isTemporary() ? `<div class="temporary-banner">${ic('info', 13)} ${t('temporary')}</div>` : ''}<main class="main ${view === 'session' ? 'focus-screen' : ''} ${reading ? 'reader-main' : ''} ${same ? 'still' : ''}" id="main" tabindex="-1">${views[view]()}</main>${reading ? '' : nav()}<div class="sticky-audio" id="audio-banner" ${audioState === 'stopped' ? 'hidden' : ''}><span class="gold">${ic('wave', 20)}</span><div class="grow"><strong class="small">${bannerTitle()}</strong><p>${bannerSub()}</p></div><button class="icon-button" data-action="stop-audio" aria-label="${t('stopAudio')}">${ic('stop', 18)}</button></div>${followBar()}</div>`; if (view === 'reader') { applyFollow(); if (state.readingLayout === 'page' && !mushafOpen) { fitPage(); const sf = root.querySelector<HTMLElement>('.r-page .r-surface'); if (sf && kept?.page === readerPage) keepReaderTop(sf, kept.top); void document.fonts?.ready.then(() => fitPage()); } roveVerses(); } surfaceWatch?.disconnect(); const fitOn = view === 'reader' && state.readingLayout === 'page' && !mushafOpen ? root.querySelector<HTMLElement>('.r-page .r-surface') : null; if (fitOn) surfaceWatch?.observe(fitOn); if (leaf) { if (swipeOn) cancelDrag(); leaf?.adopt(view === 'reader' && state.readingLayout === 'page' && !mushafOpen ? root.querySelector<HTMLElement>('.r-page .r-surface') : null); } if (view === 'eid') void cardPreview(); const stageEl = root.querySelector<HTMLElement>('#tasbih-stage'), stageNext = tasbihFrame; tasbihFrame = null; document.body.classList.toggle('tasbih-view', !!stageEl); if (stageEl && stageNext) mountTasbih(stageEl, stageNext); else unmountTasbih(); syncCompass(); showReciting(false); }
 async function navigate(target: View, updateHistory = true): Promise<void> { if (!Object.hasOwn(views, target))
     target = 'today'; if (recordingActive())
-    await finishRecording(); if (followingActive() || target !== 'reader') { await stopFollowing(); followOff(); } if (target !== 'reader') releaseFollowing(); stopAudio(); if (!goingBack) trail = updateHistory ? trailAfter(trail, { view, tab: prayerTab }, target) : trailAfterSystemBack(trail, target); view = target; if (updateHistory && location.href !== 'about:blank' && location.hash !== `#${target}`)
+    await finishRecording(); closeRecite(); if (followingActive() || target !== 'reader') { await stopFollowing(); followOff(); } if (target !== 'reader') releaseFollowing(); stopAudio(); if (!goingBack) trail = updateHistory ? trailAfter(trail, { view, tab: prayerTab }, target) : trailAfterSystemBack(trail, target); view = target; if (updateHistory && location.href !== 'about:blank' && location.hash !== `#${target}`)
     history.pushState(null, '', `#${target}`); if (target !== 'counter') void flushCounts(); if (target !== 'tasbih') void flushTasbih(); if (target === 'reader') void commit(noteQuranOpen(state, readerSurah, Date.now())).catch(() => { }); if (target !== 'today') { ayahBrowse = null; ayahPin = null; } render(); if (target === 'reminders') void syncSmart().then(() => { if (view === 'reminders') { const y = window.scrollY; render(); window.scrollTo(0, y); } }); window.scrollTo(0, 0); document.querySelector<HTMLElement>('#main')?.focus({ preventScroll: true }); }
 async function launch(mode: Mode | 'mixed', kind: 'daily' | 'practice' = 'practice', only?: QueueItem[]): Promise<void> { if (state.session) {
     await navigate('session');
@@ -2404,6 +2441,9 @@ async function handleAction(el: HTMLElement): Promise<void> {
             render();
             break;
         }
+        case 'recite-check': await openRecite(); break;
+        case 'recite-stop': await stopRecite(); if (!reciting()) render(); break;
+        case 'recite-close': closeRecite(); render(); break;
         case 'follow-stop':
             await stopFollowing();
             followOff();
@@ -3241,7 +3281,7 @@ window.addEventListener('ayahflow:audio', e => { const detail = (e as CustomEven
 window.addEventListener('ayahflow:record-limit', () => void finishRecording());
 window.addEventListener('ayahflow:record-error', () => { void finishRecording(); toast(t('micError')); });
 function background(): void { void flushCounts(); void flushTasbih(); stopAudio(); if (recordingActive())
-    void finishRecording(); if (followingActive()) {
+    void finishRecording(); if (reciteListening()) void stopRecite('background'); if (followingActive()) {
     void stopFollowing();
     followOff();
     render();

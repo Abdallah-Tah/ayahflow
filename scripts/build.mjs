@@ -63,6 +63,21 @@ if (voiceReady) {
 }
 else
     console.log('Voice following not included: run `npm run voice:fetch` to download the model.');
+// Optional recitation check in Memorise (Tilawa 1.0 preview, CC BY 4.0 model). Only when `npm run recite:fetch` put the verified
+// model on this machine; AYAHFLOW_RECITE=0 leaves it out of a build. The app shows its own Quran text, never the reference's.
+const { RECITE_MODEL, reciteModelReady } = await import('./fetch-recite-model.mjs');
+const reciteReady = process.env.AYAHFLOW_RECITE !== '0' && await reciteModelReady();
+if (reciteReady) {
+    await (await import('esbuild')).build({ entryPoints: ['voice/check.ts'], outfile: 'www/voice/check.js', bundle: true, format: 'esm', target: 'es2022', minify: true, logLevel: 'warning' });
+    await mkdir('www/voice/models', { recursive: true });
+    await cp('node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm', 'www/voice/ort-wasm-simd-threaded.wasm');
+    await cp('node_modules/tilawa-check/assets/ref-v2.json', 'www/voice/check-ref.json');
+    await cp('node_modules/tilawa-check/NOTICE.md', 'www/voice/models/NOTICE-tilawa.md');
+    await cp('node_modules/tilawa-check/LICENSE', 'www/voice/models/LICENSE-tilawa.txt');
+    await cp(RECITE_MODEL, 'www/voice/models/check-lite.onnx');
+}
+await writeFile('www/js/recite-build.js', `export default ${reciteReady};\n`);
+console.log(reciteReady ? 'Recitation check included (Tilawa 1.0 preview, lite model, CC BY 4.0).' : 'Recitation check not included.');
 // The Ayah of the Moment pool for the iOS widget, in the app's order and with the corpus text as it is, so the widget
 // follows the half-hour rotation on its own for as long as it runs (AyahFlowWidget.swift, MomentClock). Written only
 // when it changes; tests/widget-moments.test.mjs checks it against the app.

@@ -96,3 +96,15 @@ Not bundled. Downloaded only when the user asks, behind the online-audio permiss
 
 - Source: https://github.com/fawazahmed0/hadith-api, editions `ara-nawawi` and `ara-qudsi` (via cdn.jsdelivr.net, `@1`), sha256
   recorded in `content/hadith/library.json`. Licence: The Unlicense (public domain dedication). Arabic text only, unchanged.
+
+## Check my recitation (experimental, optional)
+
+Included only when `npm run recite:fetch` has downloaded and verified the model into `vendor/tilawa-check/` (never committed); `AYAHFLOW_RECITE=0` leaves it out.
+
+| Component | Licence | Notes |
+| --- | --- | --- |
+| `@tilawa/core` 1.0.0-rc.1 (npm alias `tilawa-check`) | MIT | Recognition engine and reference; its NOTICE and LICENSE ship in `voice/models/` |
+| `spliced-clean-lite@1-int8` | CC BY 4.0 | Tilawa (tilawa.dev), unmodified; built from tlog (Tarteel, CC BY), Quranic Universal Ayahs (QUD Technologies, CC BY), muaalem and quran-transcript (MIT), k2-fsa icefall (Apache-2.0) |
+| `onnxruntime-web` 1.24.2 | MIT | WebAssembly runtime |
+
+The reference's Quran text is never shown: AyahFlow marks places in its own Tanzil text by word number. Audio is not kept or sent; results are not saved and are not a Tajweed or pronunciation assessment.
