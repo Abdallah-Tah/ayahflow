@@ -50,7 +50,7 @@ export function pieceAfter(k: number, s: Strand): 'head' | 'divider' | null {
 }
 export interface Geometry { gapTop: number; gapBottom: number; bead: number; height: number }
 export interface Placed { k: number; y: number; piece: 'head' | 'divider' | null; pieceY: number; pieceH: number }
-const PIECE = { head: .62, divider: .38 } as const;
+const PIECE = { head: .46, divider: .38 } as const;
 /** Every bead in view while `shown` beads have crossed (a fraction while one is crossing), by the y of its centre. Beads
  * still to count are stacked above the gap and counted ones below it; nothing overlaps at any moment. */
 export function layoutStrand(shown: number, s: Strand, g: Geometry): Placed[] {
@@ -134,7 +134,7 @@ function makeBead(m: Material, px: number, seed: number): HTMLCanvasElement {
 }
 /** The divider, `w` by `h` pixels: a flattened bead (a lentil) of the same material, lit like the beads. Drawn at the
  * screen's own pixel density so it is as sharp as the round beads beside it. */
-function makeDisc(m: Material, w: number, h: number, seed: number): HTMLCanvasElement {
+function makeDisc(m: Material, w: number, h: number, seed: number, tone: number): HTMLCanvasElement {
     const c = document.createElement('canvas'); c.width = w; c.height = h;
     const g = c.getContext('2d')!, img = g.createImageData(w, h), A = w / 2 - 1, B = h / 2 - 1, flat = B / A, L = [-.46, -.62, .64] as const;
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
@@ -148,18 +148,20 @@ function makeDisc(m: Material, w: number, h: number, seed: number): HTMLCanvasEl
         const shade = .12 + .98 * lit + through, rim = 1 - Math.pow(rr, 4) * .45, at = (j * w + i) * 4;
         for (let n = 0; n < 3; n++) {
             const base = d < .5 ? mix(m.light[n]!, m.mid[n]!, d * 2) : mix(m.mid[n]!, m.dark[n]!, d * 2 - 1);
-            img.data[at + n] = Math.min(255, base * .82 * shade * rim + 255 * spec * m.shine);
+            img.data[at + n] = Math.min(255, base * tone * shade * rim + 255 * spec * m.shine);
         }
         img.data[at + 3] = 255 * Math.max(0, Math.min(1, edge + .5));
     }
     g.putImageData(img, 0, 0);
     return c;
 }
-let disc: { key: string; img: HTMLCanvasElement } | null = null;
-function discFor(design: TasbihBeads, w: number, h: number): HTMLCanvasElement {
-    const key = `${design}/${w}x${h}`;
-    if (disc?.key !== key) disc = { key, img: makeDisc(MATERIALS[design], w, h, 4.9) };
-    return disc.img;
+const discs = new Map<string, HTMLCanvasElement>();
+/** A divider (`tone` .82) or the head bead (`tone` .6, darker, so the end of the loop stands out). */
+function discFor(design: TasbihBeads, w: number, h: number, tone: number): HTMLCanvasElement {
+    const key = `${design}/${w}x${h}/${tone}`;
+    let img = discs.get(key);
+    if (!img) { if (discs.size > 8) discs.clear(); img = makeDisc(MATERIALS[design], w, h, tone < .7 ? 8.3 : 4.9, tone); discs.set(key, img); }
+    return img;
 }
 const VARIANTS = 5;
 let made: { key: string; beads: HTMLCanvasElement[] } | null = null;
@@ -208,25 +210,14 @@ function drawCord(g: CanvasRenderingContext2D): void {
     round.addColorStop(0, 'rgba(0,0,0,.5)'); round.addColorStop(.4, 'rgba(0,0,0,0)'); round.addColorStop(1, 'rgba(0,0,0,.6)');
     g.fillStyle = round; g.fillRect(cx - w / 2, 0, w, ch);
 }
-/** A divider is a flattened bead of the strand's own material; the head bead is a long gold finial where the loop closes. */
+/** The divider and the head bead are flattened beads of the strand's own material; the head, where the loop closes, is
+ * larger and darker. */
 function drawPiece(g: CanvasRenderingContext2D, p: Placed, d: number, glow: number, design: TasbihBeads): void {
-    if (p.piece === 'divider') {
-        const w = d * .78, h = p.pieceH * .92;
-        g.save();
-        if (glow > 0) { g.shadowColor = `rgba(239,220,173,${glow})`; g.shadowBlur = 26; }
-        g.drawImage(discFor(design, Math.min(320, Math.round(w * dpr)), Math.min(160, Math.round(h * dpr))), cx - w / 2, p.pieceY - h / 2, w, h);
-        g.restore();
-        return;
-    }
-    const w = d * .34, h = p.pieceH, x = cx - w / 2, y = p.pieceY - h / 2;
-    const m = g.createLinearGradient(x, 0, x + w, 0);
-    for (const [at, c] of [[0, '#4a3310'], [.26, '#f6e2a4'], [.42, '#fff4d0'], [.6, '#b88b39'], [1, '#4a3310']] as const) m.addColorStop(at, c);
-    g.save(); g.fillStyle = m;
+    const head = p.piece === 'head', w = d * (head ? .9 : .78), h = p.pieceH * .92;
+    g.save();
     if (glow > 0) { g.shadowColor = `rgba(239,220,173,${glow})`; g.shadowBlur = 26; }
-    g.beginPath();
-    // a spindle between two collars
-    g.ellipse(cx, p.pieceY, w / 2, h / 2, 0, 0, 7); g.rect(cx - w * .62, y, w * 1.24, h * .1); g.rect(cx - w * .62, y + h * .9, w * 1.24, h * .1);
-    g.fill(); g.restore();
+    g.drawImage(discFor(design, Math.min(330, Math.round(w * dpr)), Math.min(170, Math.round(h * dpr)), head ? .6 : .82), cx - w / 2, p.pieceY - h / 2, w, h);
+    g.restore();
 }
 function draw(now: number): void {
     if (!frame || !canvas || !geo || !cw) return;
