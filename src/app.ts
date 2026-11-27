@@ -9,7 +9,8 @@ import { eidText, eidSections, currentEid, type EidKind } from './eid.js';
 import { zakatFigures, parseAmount, GOLD_NISAB_G, SILVER_NISAB_G } from './zakat.js';
 import { drawCard, CARD_TEXTS, CARD_STYLES, NOTE_MAX as CARD_NOTE_MAX, type CardText, type CardStyle } from './cards.js';
 import type { EidId } from './eid-data.js';
-import { startVoiceCount, stopVoiceCount, voiceState } from './voice-count.js';
+import { startVoiceCount, stopVoiceCount, voiceState, hushVoice } from './voice-count.js';
+import { DhikrMatcher, checkable, dhikrKey } from './dhikr-match.js';
 import { mountTasbih, unmountTasbih, phoneticFor, beadSwatch, strandFor, type TasbihFrame } from './tasbih.js';
 import { playBead } from './bead-sound.js';
 import { TASBIH_BEADS, type TasbihBeads, QURAN_FONT_IDS, OFFERED_QURAN_FONTS, shownQuranFont, HIJRI_OFFSETS, OCCASION_REMINDERS, stageCounts, REVIEW_STAGES, setHighlight, setNote, reviewHighlight, highlightReviewQueue, HIGHLIGHT_COLORS, NOTE_MAX, READER_SCALE, FAJR_OFFSETS, FAJR_SNOOZES, FAJR_SNOOZE_MINUTES, type HighlightColor } from './engine.js';
@@ -31,7 +32,7 @@ import { khatmToday, startKhatm, endKhatm, setKhatmPage, turnedPage, KHATM_DAYS 
 import { dragIntent, mountLeaf, releaseCompletes, type Leaf } from './page-curl.js';
 import { pageBody, easyBody, readerTitle, readingStyles, quranFontChooser, pageFor, clampPage, toEndOfJuz, pageRunHead, pageRunFoot } from './mushaf.js';
 import { slotOf, slotRange, ayahOfMoment, upcomingMoments, RECITATIONS, recitation, daySummary, salahStreak, salahWeek, salahInsights, anyTasbihDone, salahReminders, salahDay } from './worship.js';
-import { reciteAvailable, reciting, reciteListening, startRecite, stopRecite, closeRecite, shownFlags, tokenOf, passed, outcome, behind } from './recite.js';
+import { reciteAvailable, reciting, reciteListening, startRecite, stopRecite, closeRecite, shownFlags, tokenOf, passed, outcome, behind, decodePhrase, prepareDecoder, releaseDecoder } from './recite.js';
 import { voiceManifest, startFollowing, stopFollowing, releaseFollowing, followingActive, type FollowEvent } from './voice.js';
 type PrayerTab = 'today' | 'history' | 'times' | 'qibla';
 type View = 'today' | 'practice' | 'quran' | 'reader' | 'session' | 'result' | 'tajweed' | 'lesson' | 'recite' | 'progress' | 'settings' | 'adhkar' | 'moment' | 'reminders' | 'prayer' | 'counter' | 'rotation' | 'tasbih' | 'verses' | 'recitations' | 'review' | 'wake' | 'khatm' | 'names' | 'hifz' | 'occasions' | 'eid' | 'zakat' | 'hadith';
@@ -80,6 +81,8 @@ let locateSurah: number | null = null;
 let locateAyah: number | null = null;
 let wordsShown = 0;
 let voiceAvailable = false;
+/** The recogniser was loaded for counting by voice on the tasbih; it is freed when the tasbih is left. */
+let voiceLoaded = false;
 /** Live voice-following position. Display only: never saved, never counted as evidence. */
 let follow: { status: 'off' | 'loading' | 'listening'; surah: number | null; ayah: number | null; word: number; total: number; matched: number[]; done: Set<string>; outside: string | null } = { status: 'off', surah: null, ayah: null, word: -1, total: 0, matched: [], done: new Set(), outside: null };
 const followOff = () => { follow = { status: 'off', surah: null, ayah: null, word: -1, total: 0, matched: [], done: new Set(), outside: null }; };
@@ -1048,9 +1051,9 @@ function tasbihStage(o: StageOptions): string {
     const steps = o.steps.length > 1 ? `<span class="tasbih-steps" aria-hidden="true">${o.steps.map((_, i) => `<i class="${i < o.stepsDone ? 'on' : ''}"></i>`).join('')}</span>` : '';
     const fb = (k: 'sounds' | 'haptics', label: string) => `<button class="tasbih-switch" data-action="tap-feedback" data-k="${k}" aria-pressed="${p[k]}"><i aria-hidden="true"></i>${label}</button>`;
     const vs = voiceState(), voiceOn = vs !== 'off';
-    const voice = o.disabled && !voiceOn ? '' : `<button class="tasbih-switch" data-action="tasbih-voice" aria-pressed="${voiceOn}"><i aria-hidden="true"></i>${t('voiceCount')}</button>`;
-    const listening = voiceOn ? `<p class="tasbih-voice" role="status"><span class="tasbih-meter" aria-hidden="true"><i></i></span>${t(vs === 'starting' ? 'voiceStarting' : 'voiceListening')}</p><p class="tasbih-voice-note">${t('voiceNote')}</p>` : '';
-    return `<section class="tasbih-stage ${long ? 'long' : ''} ${o.celebrate ? 'celebrate' : ''}" id="tasbih-stage"><button class="tasbih-tap" data-action="${o.action}" ${o.disabled ? 'disabled' : ''} aria-label="${o.label}"></button>
+    const voice = (o.disabled && !voiceOn) || !reciteAvailable || !checkable(o.text) ? '' : `<button class="tasbih-switch" data-action="tasbih-voice" aria-pressed="${voiceOn}"><i aria-hidden="true"></i>${t('voiceCount')}</button>`;
+    const listening = voiceOn ? `<p class="tasbih-voice" role="status"><span class="tasbih-meter" aria-hidden="true"><i></i></span><span class="tasbih-voice-say">${t(vs === 'starting' ? 'voiceStarting' : 'voiceListening')}</span></p><p class="tasbih-voice-note">${t('voiceNote')}</p>` : '';
+    return `<section class="tasbih-stage ${long ? 'long' : ''} ${o.celebrate ? 'celebrate' : ''}" id="tasbih-stage" data-dhikr="${escapeHtml(o.text)}"><button class="tasbih-tap" data-action="${o.action}" ${o.disabled ? 'disabled' : ''} aria-label="${o.label}"></button>
 <div class="tasbih-top"><button class="tasbih-link" data-action="tasbih-goto" data-to="tasbih-beads">${t('beads_' + p.beads)} · ${num(strand.beads)} ${t('beadsWord')} <span aria-hidden="true">⌄</span></button>${o.end ?? ''}</div>
 ${long ? words : ''}<div class="tasbih-row"><div class="tasbih-cord"></div><div class="tasbih-words">${long ? '' : words}${phonetic ? `<p class="tasbih-phonetic" lang="en" dir="ltr">${escapeHtml(phonetic)}</p>` : ''}<h1><button class="tasbih-link" data-action="tasbih-goto" data-to="${o.nameTarget}"><span dir="auto">${escapeHtml(o.name)}</span> <span aria-hidden="true">⌄</span></button></h1>
 ${o.completed ? `<span class="tasbih-done gold">${ic('check', 34)}</span><strong class="tasbih-of">${t('tasbihComplete')}</strong>` : `<b class="tasbih-num">${num(o.shown)}</b><span class="tasbih-of">${t('of')} ${num(o.of)}</span>`}${steps}<span class="tasbih-all" aria-live="polite">${o.inAll}</span><span class="tasbih-status">${o.status}</span></div></div>
@@ -1879,7 +1882,7 @@ function currentPrayer(now = Date.now()): PrayerName {
 const views: Record<View, () => string> = { hadith: hadithView, zakat: zakatView, eid: eidView, occasions: occasionsView, hifz: hifzView, names: namesView, khatm: khatmView, wake: wakeView, review: reviewView, today: homeView, practice: practiceView, quran: quranView, reader: readerView, session: sessionView, result: resultView, tajweed: tajweedView, lesson: lessonView, recite: reciteView, progress: progressView, settings: settingsView, adhkar: adhkarView, moment: momentView, reminders: remindersView, prayer: prayersView, counter: counterView, rotation: rotationView, tasbih: tasbihView, verses: versesView, recitations: recitationsView };
 /** The view last drawn: redrawing the same screen (a tap, a toggle) skips the enter animation so it does not flicker. */
 let drawnView: View | null = null;
-function render(): void { const same = drawnView === view; drawnView = view; applyTheme(); document.documentElement.lang = state.locale; document.documentElement.dir = state.locale === 'ar' ? 'rtl' : 'ltr'; document.body.classList.toggle('reduced-motion', state.reducedMotion); document.body.classList.toggle('audio-playing', audioState === 'playing'); const reading = view === 'reader'; document.body.classList.toggle('reading', reading); const was = reading ? root.querySelector<HTMLElement>('.r-page .r-surface') : null, kept = was ? { page: Number(was.querySelector<HTMLElement>('.q-page')?.dataset.page), top: was.scrollTop } : null; root.innerHTML = `<div class="app-shell${reading ? ' reading-shell' : ''}">${reading ? '' : header()}${isTemporary() ? `<div class="temporary-banner">${ic('info', 13)} ${t('temporary')}</div>` : ''}<main class="main ${view === 'session' ? 'focus-screen' : ''} ${reading ? 'reader-main' : ''} ${same ? 'still' : ''}" id="main" tabindex="-1">${views[view]()}</main>${reading ? '' : nav()}<div class="sticky-audio" id="audio-banner" ${audioState === 'stopped' ? 'hidden' : ''}><span class="gold">${ic('wave', 20)}</span><div class="grow"><strong class="small">${bannerTitle()}</strong><p>${bannerSub()}</p></div><button class="icon-button" data-action="stop-audio" aria-label="${t('stopAudio')}">${ic('stop', 18)}</button></div>${followBar()}</div>`; if (view === 'reader') { applyFollow(); if (state.readingLayout === 'page' && !mushafOpen) { fitPage(); const sf = root.querySelector<HTMLElement>('.r-page .r-surface'); if (sf && kept?.page === readerPage) keepReaderTop(sf, kept.top); void document.fonts?.ready.then(() => fitPage()); } roveVerses(); } surfaceWatch?.disconnect(); const fitOn = view === 'reader' && state.readingLayout === 'page' && !mushafOpen ? root.querySelector<HTMLElement>('.r-page .r-surface') : null; if (fitOn) surfaceWatch?.observe(fitOn); if (leaf) { if (swipeOn) cancelDrag(); leaf?.adopt(view === 'reader' && state.readingLayout === 'page' && !mushafOpen ? root.querySelector<HTMLElement>('.r-page .r-surface') : null); } if (view === 'eid') void cardPreview(); const stageEl = root.querySelector<HTMLElement>('#tasbih-stage'), stageNext = tasbihFrame; tasbihFrame = null; document.body.classList.toggle('tasbih-view', !!stageEl); if (stageEl && stageNext) mountTasbih(stageEl, stageNext); else { unmountTasbih(); stopVoiceCount(); } syncCompass(); showReciting(false); }
+function render(): void { const same = drawnView === view; drawnView = view; applyTheme(); document.documentElement.lang = state.locale; document.documentElement.dir = state.locale === 'ar' ? 'rtl' : 'ltr'; document.body.classList.toggle('reduced-motion', state.reducedMotion); document.body.classList.toggle('audio-playing', audioState === 'playing'); const reading = view === 'reader'; document.body.classList.toggle('reading', reading); const was = reading ? root.querySelector<HTMLElement>('.r-page .r-surface') : null, kept = was ? { page: Number(was.querySelector<HTMLElement>('.q-page')?.dataset.page), top: was.scrollTop } : null; root.innerHTML = `<div class="app-shell${reading ? ' reading-shell' : ''}">${reading ? '' : header()}${isTemporary() ? `<div class="temporary-banner">${ic('info', 13)} ${t('temporary')}</div>` : ''}<main class="main ${view === 'session' ? 'focus-screen' : ''} ${reading ? 'reader-main' : ''} ${same ? 'still' : ''}" id="main" tabindex="-1">${views[view]()}</main>${reading ? '' : nav()}<div class="sticky-audio" id="audio-banner" ${audioState === 'stopped' ? 'hidden' : ''}><span class="gold">${ic('wave', 20)}</span><div class="grow"><strong class="small">${bannerTitle()}</strong><p>${bannerSub()}</p></div><button class="icon-button" data-action="stop-audio" aria-label="${t('stopAudio')}">${ic('stop', 18)}</button></div>${followBar()}</div>`; if (view === 'reader') { applyFollow(); if (state.readingLayout === 'page' && !mushafOpen) { fitPage(); const sf = root.querySelector<HTMLElement>('.r-page .r-surface'); if (sf && kept?.page === readerPage) keepReaderTop(sf, kept.top); void document.fonts?.ready.then(() => fitPage()); } roveVerses(); } surfaceWatch?.disconnect(); const fitOn = view === 'reader' && state.readingLayout === 'page' && !mushafOpen ? root.querySelector<HTMLElement>('.r-page .r-surface') : null; if (fitOn) surfaceWatch?.observe(fitOn); if (leaf) { if (swipeOn) cancelDrag(); leaf?.adopt(view === 'reader' && state.readingLayout === 'page' && !mushafOpen ? root.querySelector<HTMLElement>('.r-page .r-surface') : null); } if (view === 'eid') void cardPreview(); const stageEl = root.querySelector<HTMLElement>('#tasbih-stage'), stageNext = tasbihFrame; tasbihFrame = null; document.body.classList.toggle('tasbih-view', !!stageEl); if (stageEl && stageNext) mountTasbih(stageEl, stageNext); else { unmountTasbih(); stopVoiceCount(); if (voiceLoaded) { voiceLoaded = false; releaseDecoder(); } } syncCompass(); showReciting(false); }
 async function navigate(target: View, updateHistory = true): Promise<void> { if (!Object.hasOwn(views, target))
     target = 'today'; if (recordingActive())
     await finishRecording(); closeRecite(); if (followingActive() || target !== 'reader') { await stopFollowing(); followOff(); } if (target !== 'reader') releaseFollowing(); stopAudio(); if (!goingBack) trail = updateHistory ? trailAfter(trail, { view, tab: prayerTab }, target) : trailAfterSystemBack(trail, target); view = target; if (updateHistory && location.href !== 'about:blank' && location.hash !== `#${target}`)
@@ -2610,9 +2613,34 @@ async function handleAction(el: HTMLElement): Promise<void> {
         case 'tasbih-voice': {
             if (voiceState() !== 'off') { stopVoiceCount(); render(); break; }
             const tapButton = () => document.querySelector<HTMLButtonElement>('#tasbih-stage .tasbih-tap');
+            const onScreen = () => document.querySelector<HTMLElement>('#tasbih-stage')?.dataset.dhikr ?? '';
+            const matcher = new DhikrMatcher(dhikrKey(onScreen()));
+            let said = 0;
+            const say = (key: string) => { const el = document.querySelector<HTMLElement>('#tasbih-stage .tasbih-voice-say'); if (!el) return; el.textContent = t(key); clearTimeout(said); said = window.setTimeout(() => { const e = document.querySelector<HTMLElement>('#tasbih-stage .tasbih-voice-say'); if (e && voiceState() === 'listening') e.textContent = t('voiceListening'); }, 1800); };
+            // The recogniser loads while the microphone opens; without it nothing could be checked, so Voice turns off.
+            voiceLoaded = true;
+            void prepareDecoder().catch(() => { if (voiceState() !== 'off') { stopVoiceCount(); toast(t('voiceNoModel')); render(); } });
             await startVoiceCount({
-                // Each phrase heard is one tap on the stage, with the same bead, sound and vibration; a finished round stops it.
-                phrase: () => { const b = tapButton(); if (!b || b.disabled) { stopVoiceCount(); render(); return; } b.click(); if (tapButton()?.disabled) { stopVoiceCount(); render(); } },
+                worklet: new URL('./voice/capture-worklet.js', document.baseURI).href,
+                // Each phrase is counted only when the dhikr on screen is in what was heard; then it is one tap on the stage,
+                // with the same bead, sound and vibration. A finished round turns Voice off.
+                phrase: samples => void decodePhrase(samples).then(async heard => {
+                    if (voiceState() === 'off') return;
+                    matcher.retarget(onScreen());
+                    const times = matcher.feed(heard);
+                    if (!times) { if (heard) say('voiceOther'); return; }
+                    // Several in one breath are counted a moment apart: each bead is seen to move, and a tap that comes
+                    // while the last one is still being saved would be ignored.
+                    for (let i = 0; i < times; i++) {
+                        if (i) await new Promise(r => setTimeout(r, 260));
+                        for (let w = 0; busy && w < 60; w++) await new Promise(r => setTimeout(r, 25)); // the last tap is still being saved
+                        const b = tapButton();
+                        if (!b || b.disabled || voiceState() === 'off') break;
+                        b.click(); hushVoice(300);
+                        matcher.retarget(onScreen());
+                    }
+                    if (!tapButton() || tapButton()!.disabled) { stopVoiceCount(); render(); }
+                }),
                 level: (level, speaking) => { const m = document.querySelector<HTMLElement>('#tasbih-stage .tasbih-meter i'); if (m) { m.style.transform = `scaleX(${Math.max(.04, level).toFixed(3)})`; m.classList.toggle('on', speaking); } },
                 state: s => { if (s === 'nomic') toast(t('voiceNoMic')); render(); }
             });

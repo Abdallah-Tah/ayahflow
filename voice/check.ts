@@ -2,12 +2,13 @@
  * by src/recite.ts. On the main thread, as in the standalone test the owner ran on the iPhone. Known: on the iOS 26.2
  * simulator WebKit's web process crashes in JavaScriptCore strings while this loads inside the app (worker or not; cause not
  * found); on the iOS 18.6 simulator the whole check passed 8 runs of 8. See docs/RELEASE-CHECKLIST.md.
- * Loads local files only. Emits places and possible differences — never audio, transcripts or scores. */
+ * Loads local files only. Emits places and possible differences — never audio or scores. For the tasbih's voice count it
+ * also returns the phonemes of one short phrase, which the page compares with the dhikr on screen and drops. */
 import * as ort from 'onnxruntime-web/wasm';
 import { createEngine, loadReferenceIndex, MODEL_REGISTRY, ortBackend, type ReferenceAsset, type PhraseAsset, type TilawaSession } from 'tilawa-check';
 import phrases from 'tilawa-check/assets/phrases-v1.json' with { type: 'json' };
 
-type Inbound = { type: 'init' } | { type: 'start'; run: number; surah: number; from: number; to: number } | { type: 'audio'; run: number; samples: Float32Array } | { type: 'end'; run: number } | { type: 'cancel' } | { type: 'release' };
+type Inbound = { type: 'decode'; id: number; samples: Float32Array } | { type: 'init' } | { type: 'start'; run: number; surah: number; from: number; to: number } | { type: 'audio'; run: number; samples: Float32Array } | { type: 'end'; run: number } | { type: 'cancel' } | { type: 'release' };
 let post: (m: unknown) => void = () => { };
 let engine: ReturnType<typeof createEngine> | null = null, free: (() => Promise<void>) | null = null, session: TilawaSession | null = null, current = 0;
 
@@ -21,7 +22,7 @@ async function init(): Promise<void> {
         if (bytes.byteLength !== tier.bytes) throw new Error('Model file is incomplete');
         const backend = await ortBackend(ort as unknown as Parameters<typeof ortBackend>[0], new Uint8Array(bytes), 'onnxruntime-web/wasm', { executionProviders: ['wasm'] });
         free = () => backend.release();
-        engine = createEngine({ reference: loadReferenceIndex(ref), phrases: phrases as unknown as PhraseAsset, model: { manifest: tier.manifest, backend, supported: tier.supported } });
+        engine = createEngine({ recordEvidence: true, reference: loadReferenceIndex(ref), phrases: phrases as unknown as PhraseAsset, model: { manifest: tier.manifest, backend, supported: tier.supported } });
     }
     post({ type: 'ready' });
 }
@@ -29,6 +30,12 @@ async function handle(m: Inbound): Promise<void> {
     if (m.type === 'init') return init();
     if (m.type === 'release') { session?.dispose(); session = null; engine = null; await free?.(); free = null; return; }
     if (m.type === 'cancel') { session?.dispose(); session = null; return; }
+    if (m.type === 'decode') { // one phrase of dhikr, heard on its own: the phonemes only, for the tasbih to compare
+        const s = engine!.startFreeRecitation();
+        try { await s.pushAudio(m.samples, 16000); await s.end(); post({ type: 'decoded', id: m.id, phonemes: s.evidence().flatMap(e => e.phonemes).map(p => p.p).join('') }); }
+        finally { s.dispose(); }
+        return;
+    }
     if (m.type === 'start') {
         session?.dispose(); current = m.run;
         const run = m.run;

@@ -2,7 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { phraseDetector, VOICE } from '../www/js/voice-count.js';
+import { phraseDetector, VOICE, joined } from '../www/js/voice-count.js';
+import { dhikrKey, DhikrMatcher, checkable, findIn } from '../www/js/dhikr-match.js';
 const read = p => readFileSync(new URL(p, import.meta.url), 'utf8');
 /** Plays a script of [milliseconds, dB] spans through a detector and returns the times a phrase was counted. */
 function play(spans, jitter = 0) {
@@ -32,16 +33,47 @@ test('Voice count: the microphone opens only from the Voice switch and closes on
     const src = read('../src/voice-count.ts'), app = read('../src/app.ts');
     assert.equal((app.match(/startVoiceCount\(/g) ?? []).length, 1, 'one place opens it');
     assert.match(app, /case 'tasbih-voice': \{\s*if \(voiceState\(\) !== 'off'\) \{ stopVoiceCount\(\)/);
-    assert.match(app, /else \{ unmountTasbih\(\); stopVoiceCount\(\); \}/, 'leaving the stage closes it');
-    assert.match(app, /b\.disabled\) \{ stopVoiceCount\(\)/, 'a finished round closes it');
+    assert.match(app, /else \{ unmountTasbih\(\); stopVoiceCount\(\);/, 'leaving the stage closes it');
+    assert.match(app, /tapButton\(\)!\.disabled\) \{ stopVoiceCount\(\)/, 'a finished round closes it');
+    assert.match(app, /releaseDecoder\(\)/, 'leaving the tasbih frees the recogniser');
     assert.match(src, /visibilitychange[^\n]*document\.hidden\) stopVoiceCount\(\)/);
     assert.match(src, /pagehide/);
     assert.match(src, /getTracks\(\)\) t\.stop\(\)/);
     assert.doesNotMatch(src, /MediaRecorder|fetch\(|XMLHttpRequest|localStorage|indexedDB/, 'nothing recorded, kept or sent');
 });
-test('Voice count: the screen says it does not check the words, in every language', () => {
+test('Voice count: the screen says it counts only this dhikr, can miss, and keeps nothing, in every language', () => {
     const i18n = read('../src/i18n.ts');
     const line = i18n.split('\n').find(l => l.includes('voiceNote:'));
-    assert.match(line, /does not check the words/); assert.match(line, /ne sont pas vérifiés/); assert.match(line, /لا يتحقق من الكلمات/);
+    assert.match(line, /only when it hears this dhikr/); assert.match(line, /can miss or mishear/); assert.match(line, /Nothing is recorded or sent/);
+    assert.match(line, /Ne compte que/); assert.match(line, /لا يعدّ إلا/);
+    const app = read('../src/app.ts');
+    assert.match(app, /!reciteAvailable \|\| !checkable\(o\.text\)/, 'no Voice switch where nothing could be checked');
+    assert.doesNotMatch(read('../voice/check.ts'), /fetch\((?!new URL\(name)/, 'the recogniser loads local files only');
     assert.match(read('../public/privacy.html'), /count/i);
+});
+
+// What the on-device recogniser (Tilawa lite) produced for synthesised speech, recorded on the development Mac
+// (macOS "say": Majed for Arabic, Samantha for English). Fixed here so the matching is tested without the model.
+const HEARD = {
+    astaghfir: 'ءَستَغفِرُللَه', subhan: 'سُبڇحَاانَللَه', hamd: 'ءَلحَمدُلِللَه', akbar: 'ءَلَهُۥۥءَكبَر',
+    tawbah: 'ءَستَغفِرُللَهَااوَءُتُۥۥبءِلَيه', twiceSlurred: 'ءَستَغفِرُلَهَااءَستَغفِرُللَه', tahlil: 'لَاءِلَهَءِللَللَ', fast: 'ءَستَففِرُلَه', twice: 'ءَستَغفِرُللَهَءَستَغفِرُللَه',
+    la: 'لَ', naam: 'نَعَم', howAreYou: 'كَيفَحَاالُكَءَليَوم', no: 'نَ', stopIt: 'ستَعكَت', hello: 'فَغَوفَعيُتڇدَاا', allah: 'ءَل', partial: 'ءَستَكفِرَ'
+};
+const DHIKR = { astaghfir: 'أَسْتَغْفِرُ اللَّهَ', subhan: 'سُبْحَانَ اللَّهِ', hamd: 'الْحَمْدُ لِلَّهِ', akbar: 'اللَّهُ أَكْبَرُ', tawbah: 'أَسْتَغْفِرُ اللَّهَ وَأَتُوبُ إِلَيْهِ', tahlil: 'لَا إِلَهَ إِلَّا اللَّهُ' };
+const counts = (dhikr, heard) => new DhikrMatcher(dhikrKey(dhikr)).feed(heard);
+test('Voice count: each dhikr counts only itself; other words, other dhikr and a lone "Allah" do not', () => {
+    const expect = { astaghfir: { astaghfir: 1, tawbah: 1, fast: 1, twice: 2, twiceSlurred: 2 }, subhan: { subhan: 1 }, hamd: { hamd: 1 }, akbar: { akbar: 1 }, tawbah: { tawbah: 1 }, tahlil: { tahlil: 1 } };
+    for (const [d, text] of Object.entries(DHIKR)) for (const [h, heard] of Object.entries(HEARD))
+        assert.equal(counts(text, heard), expect[d][h] ?? 0, `${d} hearing ${h}`);
+});
+test('Voice count: a dhikr said across two breaths counts once, and a new step listens for its own dhikr', () => {
+    const m = new DhikrMatcher(dhikrKey(DHIKR.tawbah));
+    assert.equal(m.feed('ءَستَغفِرُللَهَاا'), 0); assert.equal(m.feed('وَءُتُۥۥبءِلَيه'), 1);
+    m.retarget(DHIKR.subhan); assert.equal(m.feed(HEARD.akbar), 0); assert.equal(m.feed(HEARD.subhan), 1);
+});
+test('Voice count: the comparison key never changes the dhikr shown, and a counter in another script is not checkable', () => {
+    const text = DHIKR.astaghfir; dhikrKey(text); assert.equal(text, 'أَسْتَغْفِرُ اللَّهَ');
+    assert.equal(checkable('Thank you Allah'), false); assert.equal(checkable(DHIKR.subhan), true);
+    assert.equal(findIn('xx', 'abc').cost, 3);
+    assert.equal(joined([new Float32Array([1, 2]), new Float32Array([3])]).join(), '1,2,3');
 });

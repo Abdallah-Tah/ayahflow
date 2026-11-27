@@ -1,7 +1,9 @@
-/* Counting by voice on the tasbih. It hears each phrase said aloud, with a pause after it, and moves one bead. It does not
- * know the words: it is a sound-and-pause detector, and the screen says so. The microphone opens only from a tap on the
- * Voice switch and closes when the switch is turned off, the stage is left, the app is hidden, or the round is complete.
- * Nothing is recorded, kept or sent: each slice of sound is reduced to one loudness number and dropped. */
+/* Counting by voice on the tasbih. Each phrase said aloud, with a pause after it, is cut out of the microphone's sound and
+ * handed to the on-device recogniser; the page counts it only when the dhikr on screen is in what was heard (see
+ * dhikr-match.ts). The microphone opens only from a tap on the Voice switch and closes when the switch is turned off, the
+ * stage is left, the app is hidden, or the round is complete. Nothing is recorded, kept or sent: each phrase's sound is
+ * dropped once it has been heard. */
+import { connectCapture } from './voice.js';
 
 /** How the detector decides, all in milliseconds or decibels. */
 export const VOICE = {
@@ -15,13 +17,14 @@ export const VOICE = {
     deaf: 220 // after a count, the bead's own click is not heard as a phrase
 } as const;
 
-export interface Detector { push(now: number, db: number): boolean; readonly floor: number; readonly speaking: boolean }
+export interface Detector { push(now: number, db: number): boolean; hush(until: number): void; readonly floor: number; readonly speaking: boolean }
 /** Feeds loudness readings (dB) in time order; `push` returns true at the end of each phrase. */
 export function phraseDetector(): Detector {
     let floor = -60, speech = 0, quiet = 0, began = -1, lastSpeech = 0, prev = -1, deafUntil = -1;
     return {
         get floor() { return floor; },
         get speaking() { return began >= 0; },
+        hush(until: number) { deafUntil = Math.max(deafUntil, until); began = -1; speech = 0; quiet = 0; },
         push(now: number, db: number): boolean {
             const dt = prev < 0 ? VOICE.frame : Math.min(200, Math.max(0, now - prev)); prev = now;
             // The room's level follows quiet quickly and loud only slowly, so speech does not become the floor.
@@ -48,14 +51,24 @@ export function phraseDetector(): Detector {
 
 /* ---- The microphone ------------------------------------------------------------------------------------------ */
 
+const RATE = 16000, FRAME = RATE * VOICE.frame / 1000, BEFORE = 20, LONGEST = RATE * 12; // 400 ms kept before speech, 12 s at most
+/** Joins frames of sound into one buffer. */
+export function joined(frames: readonly Float32Array[]): Float32Array {
+    const out = new Float32Array(frames.reduce((n, f) => n + f.length, 0)); let at = 0;
+    for (const f of frames) { out.set(f, at); at += f.length; }
+    return out;
+}
+
 export type VoiceState = 'off' | 'starting' | 'listening' | 'nomic';
-let stream: MediaStream | null = null, ctx: AudioContext | null = null, timer = 0, state: VoiceState = 'off', run = 0;
-let onPhrase: (() => void) | null = null, onLevel: ((level: number, speaking: boolean) => void) | null = null, onState: ((s: VoiceState) => void) | null = null;
+let stream: MediaStream | null = null, ctx: AudioContext | null = null, close: (() => void) | null = null, state: VoiceState = 'off', run = 0, det: Detector | null = null;
+let onPhrase: ((samples: Float32Array) => void) | null = null, onLevel: ((level: number, speaking: boolean) => void) | null = null, onState: ((s: VoiceState) => void) | null = null;
 export function voiceState(): VoiceState { return state; }
 function set(s: VoiceState): void { state = s; onState?.(s); }
+/** After a count, the bead's own click is not taken for speech. */
+export function hushVoice(ms: number): void { det?.hush(performance.now() + ms); }
 
-/** Opens the microphone. Call only from a tap. */
-export async function startVoiceCount(h: { phrase: () => void; level: (level: number, speaking: boolean) => void; state: (s: VoiceState) => void }): Promise<void> {
+/** Opens the microphone. Call only from a tap. `phrase` gets the sound of each phrase (16 kHz) and must not keep it. */
+export async function startVoiceCount(h: { phrase: (samples: Float32Array) => void; level: (level: number, speaking: boolean) => void; state: (s: VoiceState) => void; worklet: string }): Promise<void> {
     stopVoiceCount();
     onPhrase = h.phrase; onLevel = h.level; onState = h.state;
     const mine = ++run;
@@ -64,21 +77,31 @@ export async function startVoiceCount(h: { phrase: () => void; level: (level: nu
         if (!navigator.mediaDevices?.getUserMedia) throw new Error('no microphone');
         const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
         const c = new AC(); ctx = c; void c.resume(); // resumed inside the tap, as iOS asks
-        const s = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+        c.addEventListener('statechange', () => { if (ctx === c && c.state !== 'running' && c.state !== 'closed') void c.resume().catch(() => undefined); }); // iOS pauses audio when the microphone opens
+        const s = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: false, autoGainControl: false } });
         if (mine !== run) { for (const t of s.getTracks()) t.stop(); return; } // turned off while the permission was asked
         stream = s;
-        const an = c.createAnalyser(); an.fftSize = 1024;
-        c.createMediaStreamSource(s).connect(an);
-        const buf = new Float32Array(an.fftSize), det = phraseDetector();
         for (const t of s.getTracks()) t.addEventListener('ended', () => { if (mine === run) fail(); });
-        timer = window.setInterval(() => {
-            an.getFloatTimeDomainData(buf);
-            let sum = 0; for (let i = 0; i < buf.length; i++) sum += buf[i]! * buf[i]!;
-            const db = 10 * Math.log10(sum / buf.length + 1e-12), now = performance.now();
-            const phrase = det.push(now, db);
-            onLevel?.(Math.max(0, Math.min(1, (db - det.floor) / 30)), det.speaking);
-            if (phrase) onPhrase?.();
-        }, VOICE.frame);
+        const d = det = phraseDetector();
+        let recent: Float32Array[] = [], phrase: Float32Array[] | null = null, clock = performance.now();
+        const off = await connectCapture(c, c.createMediaStreamSource(s), h.worklet, chunk => {
+            if (mine !== run) return;
+            for (let at = 0; at + FRAME <= chunk.length; at += FRAME) {
+                const f = chunk.slice(at, at + FRAME);
+                let sum = 0; for (let i = 0; i < f.length; i++) sum += f[i]! * f[i]!;
+                const db = 10 * Math.log10(sum / f.length + 1e-12), was = d.speaking, done = d.push(clock += VOICE.frame, db);
+                if (!was && d.speaking) phrase = [...recent];
+                if (phrase) phrase.push(f); else { recent.push(f); if (recent.length > BEFORE) recent.shift(); }
+                if (done || (phrase && !d.speaking) || (phrase && phrase.length * FRAME > LONGEST)) {
+                    const heard = phrase; phrase = null; recent = [];
+                    if (heard && (done || heard.length * FRAME > LONGEST)) onPhrase?.(joined(heard));
+                }
+                onLevel?.(Math.max(0, Math.min(1, (db - d.floor) / 30)), d.speaking);
+            }
+        });
+        if (mine !== run) { off(); return; }
+        close = off;
+        await c.resume().catch(() => undefined);
         set('listening');
     } catch {
         if (mine === run) fail();
@@ -88,7 +111,7 @@ function fail(): void { const tell = onState; stopVoiceCount(); state = 'nomic';
 /** Closes the microphone and forgets the listeners. Safe to call at any time. */
 export function stopVoiceCount(): void {
     run++;
-    if (timer) clearInterval(timer); timer = 0;
+    close?.(); close = null; det = null;
     if (stream) for (const t of stream.getTracks()) t.stop();
     stream = null;
     void ctx?.close().catch(() => undefined); ctx = null;

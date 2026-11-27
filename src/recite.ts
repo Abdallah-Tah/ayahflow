@@ -43,10 +43,11 @@ const base = () => new URL('./voice/', document.baseURI);
 export const reciting = (): Recite | null => current;
 export const reciteListening = (): boolean => !!current && current.status !== 'done';
 
-type Message = { type: 'ready' } | { type: 'error'; message: string } | { type: 'ended'; run: number } | { type: 'heard'; run: number; ms: number } | { type: 'place'; run: number; state: Recite['place']; ayah: number; word: number } | ({ type: 'flag'; run: number } & Flag);
+type Message = { type: 'decoded'; id: number; phonemes: string } | { type: 'ready' } | { type: 'error'; message: string } | { type: 'ended'; run: number } | { type: 'heard'; run: number; ms: number } | { type: 'place'; run: number; state: Recite['place']; ayah: number; word: number } | ({ type: 'flag'; run: number } & Flag);
 function onMessage(m: Message, resolve: () => void): void {
     if (m.type === 'ready') { resolve(); return; }
-    if (m.type === 'error') { rejectReady(new Error(m.message)); if (current && current.status !== 'loading') fail('model'); return; }
+    if (m.type === 'decoded') { decoding.get(m.id)?.(m.phonemes); decoding.delete(m.id); return; }
+    if (m.type === 'error') { for (const r of decoding.values()) r(''); decoding.clear(); rejectReady(new Error(m.message)); if (current && current.status !== 'loading') fail('model'); return; }
     if (!current || m.run !== run) return;
     if (m.type === 'heard') { current.heard += m.ms; soon(); return; }
     if (m.type === 'place') { current.place = m.state; if (m.state === 'locked') current.locked = true; if (m.state === 'locked' && (m.ayah > current.ayah || (m.ayah === current.ayah && m.word > current.word))) { current.ayah = m.ayah; current.word = m.word; } soon(); return; }
@@ -70,8 +71,20 @@ function closeMicrophone(): void {
     void lock?.release().catch(() => { }); lock = null;
 }
 function fail(reason: ReciteError): void { closeMicrophone(); clearTimeout(ending); current = null; run++; if (reason === 'model') release(); failed(reason); }
-function release(): void { engine?.postMessage({ type: 'release' }); engine = null; ready = null; }
+function release(): void { engine?.postMessage({ type: 'release' }); engine = null; ready = null; for (const r of decoding.values()) r(''); decoding.clear(); }
 
+const decoding = new Map<number, (phonemes: string) => void>();
+let decodeId = 0;
+/** Loads the recogniser (the first time takes a few seconds). Rejects when this build has no model. */
+export function prepareDecoder(): Promise<void> { return INCLUDED ? ensureEngine() : Promise.reject(new Error('not included')); }
+/** Frees the recogniser's memory unless a recitation check is using it. */
+export function releaseDecoder(): void { if (!current) release(); }
+/** The phonemes the recogniser hears in one short phrase of 16 kHz audio. The audio is not kept. */
+export async function decodePhrase(samples: Float32Array): Promise<string> {
+    await prepareDecoder();
+    const id = ++decodeId;
+    return new Promise<string>(resolve => { decoding.set(id, resolve); engine!.postMessage({ type: 'decode', id, samples }); });
+}
 /** Call directly from the tap, so the audio context and the permission prompt keep the gesture. */
 export async function startRecite(passage: Passage, onChange: () => void, onError: (e: ReciteError) => void): Promise<void> {
     if (!INCLUDED || reciteListening()) return;
