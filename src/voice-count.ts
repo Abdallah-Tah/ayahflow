@@ -24,15 +24,16 @@ export function phraseDetector(): Detector {
     return {
         get floor() { return floor; },
         get speaking() { return began >= 0; },
-        hush(until: number) { deafUntil = Math.max(deafUntil, until); began = -1; speech = 0; quiet = 0; },
+        // A click just after a count is not taken for the start of a phrase; speech already under way goes on.
+        hush(until: number) { deafUntil = Math.max(deafUntil, until); },
         push(now: number, db: number): boolean {
             const dt = prev < 0 ? VOICE.frame : Math.min(200, Math.max(0, now - prev)); prev = now;
             // The room's level follows quiet quickly and loud only slowly, so speech does not become the floor.
             floor = db < floor ? floor + (db - floor) * .3 : floor + (db - floor) * .004;
             floor = Math.max(VOICE.floorDb, floor);
             const loud = db > Math.min(VOICE.loudest, floor + VOICE.above) && db > floor + VOICE.above * .6;
-            if (now < deafUntil) { speech = 0; return false; }
             if (began < 0) {
+                if (now < deafUntil) { speech = 0; return false; }
                 speech = loud ? speech + dt : 0;
                 if (speech >= VOICE.start) { began = now - speech; lastSpeech = now; quiet = 0; }
                 return false;
@@ -51,7 +52,19 @@ export function phraseDetector(): Detector {
 
 /* ---- The microphone ------------------------------------------------------------------------------------------ */
 
-const RATE = 16000, FRAME = RATE * VOICE.frame / 1000, BEFORE = 20, LONGEST = RATE * 12; // 400 ms kept before speech, 12 s at most
+const RATE = 16000, FRAME = RATE * VOICE.frame / 1000, BEFORE = 20; // 400 ms kept before speech
+/** Speech that goes on without a pause is checked every 3 s or so (150 frames), cut at its quietest moment in the last
+ * 600 ms (30 frames): usually the breath between two repetitions, so a word is rarely split. */
+export const STRETCH = 150, SEEK = 30;
+/** The next check starts 500 ms (25 frames) before the cut, so a word split there is heard whole the second time. Shorter
+ * than one dhikr, so nothing already counted can be counted again. */
+export const OVERLAP = 25;
+/** Where to cut a run of speech: just after its quietest frame among the last `SEEK`. */
+export function cutAt(levels: readonly number[]): number {
+    let at = Math.max(0, levels.length - SEEK);
+    for (let i = at; i < levels.length; i++) if (levels[i]! <= levels[at]!) at = i;
+    return at + 1;
+}
 /** Joins frames of sound into one buffer. */
 export function joined(frames: readonly Float32Array[]): Float32Array {
     const out = new Float32Array(frames.reduce((n, f) => n + f.length, 0)); let at = 0;
@@ -83,18 +96,26 @@ export async function startVoiceCount(h: { phrase: (samples: Float32Array) => vo
         stream = s;
         for (const t of s.getTracks()) t.addEventListener('ended', () => { if (mine === run) fail(); });
         const d = det = phraseDetector();
-        let recent: Float32Array[] = [], phrase: Float32Array[] | null = null, clock = performance.now();
+        let recent: Float32Array[] = [], recentDb: number[] = [], phrase: Float32Array[] | null = null, phraseDb: number[] = [], clock = performance.now();
         const off = await connectCapture(c, c.createMediaStreamSource(s), h.worklet, chunk => {
             if (mine !== run) return;
             for (let at = 0; at + FRAME <= chunk.length; at += FRAME) {
                 const f = chunk.slice(at, at + FRAME);
                 let sum = 0; for (let i = 0; i < f.length; i++) sum += f[i]! * f[i]!;
                 const db = 10 * Math.log10(sum / f.length + 1e-12), was = d.speaking, done = d.push(clock += VOICE.frame, db);
-                if (!was && d.speaking) phrase = [...recent];
-                if (phrase) phrase.push(f); else { recent.push(f); if (recent.length > BEFORE) recent.shift(); }
-                if (done || (phrase && !d.speaking) || (phrase && phrase.length * FRAME > LONGEST)) {
-                    const heard = phrase; phrase = null; recent = [];
-                    if (heard && (done || heard.length * FRAME > LONGEST)) onPhrase?.(joined(heard));
+                if (!was && d.speaking) { phrase = [...recent]; phraseDb = [...recentDb]; }
+                if (phrase) { phrase.push(f); phraseDb.push(db); }
+                else { recent.push(f); recentDb.push(db); if (recent.length > BEFORE) { recent.shift(); recentDb.shift(); } }
+                if (phrase && (done || !d.speaking)) {
+                    // The end of a phrase (or a sound too short to be one, which is dropped).
+                    const heard = phrase; phrase = null; phraseDb = []; recent = []; recentDb = [];
+                    if (done) onPhrase?.(joined(heard));
+                } else if (phrase && phrase.length >= STRETCH) {
+                    // Still speaking: check what has been said so far and carry on listening from the cut.
+                    const cut = cutAt(phraseDb);
+                    onPhrase?.(joined(phrase.slice(0, cut)));
+                    const from = Math.max(0, cut - OVERLAP);
+                    phrase = phrase.slice(from); phraseDb = phraseDb.slice(from);
                 }
                 onLevel?.(Math.max(0, Math.min(1, (db - d.floor) / 30)), d.speaking);
             }

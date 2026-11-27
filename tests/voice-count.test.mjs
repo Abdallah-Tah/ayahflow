@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { phraseDetector, VOICE, joined } from '../www/js/voice-count.js';
+import { phraseDetector, VOICE, joined, cutAt, STRETCH, SEEK, OVERLAP } from '../www/js/voice-count.js';
 import { dhikrKey, DhikrMatcher, checkable, findIn } from '../www/js/dhikr-match.js';
 const read = p => readFileSync(new URL(p, import.meta.url), 'utf8');
 /** Plays a script of [milliseconds, dB] spans through a detector and returns the times a phrase was counted. */
@@ -76,4 +76,26 @@ test('Voice count: the comparison key never changes the dhikr shown, and a count
     assert.equal(checkable('Thank you Allah'), false); assert.equal(checkable(DHIKR.subhan), true);
     assert.equal(findIn('xx', 'abc').cost, 3);
     assert.equal(joined([new Float32Array([1, 2]), new Float32Array([3])]).join(), '1,2,3');
+});
+
+test('Voice count: speech without a pause is checked every few seconds, cut at its quietest moment', () => {
+    assert.ok(STRETCH * VOICE.frame <= 4000, 'at most about 3 s before beads move');
+    const levels = Array.from({ length: STRETCH }, (_, i) => i === STRETCH - 12 ? -60 : -25);
+    assert.equal(cutAt(levels), STRETCH - 11, 'just after the breath between two repetitions');
+    assert.ok(cutAt(Array(STRETCH).fill(-25)) > STRETCH - SEEK, 'never earlier than the last stretch looked at');
+    const src = read('../src/voice-count.ts');
+    assert.match(src, /phrase = phrase\.slice\(from\)/, 'the rest of the breath is kept, not dropped');
+    assert.ok(OVERLAP * VOICE.frame <= 500, 'the overlap is shorter than any dhikr, so nothing is counted twice');
+    // A dhikr split at the cut, heard partly before and whole after, counts once.
+    const m = new DhikrMatcher(dhikrKey('أَسْتَغْفِرُ اللَّهَ'));
+    assert.equal(m.feed('ءَستَغفِرُللَهَءَستَغ'), 1); assert.equal(m.feed('ءَستَغفِرُللَهَءَستَغفِرُللَه'), 2);
+});
+
+test('Voice count: the pause after a count ignores a click but never cuts speech already under way', () => {
+    const d = phraseDetector(); let t = 0, ends = 0;
+    const run = (ms, db) => { for (let e = 0; e < ms; e += VOICE.frame) { t += VOICE.frame; if (d.push(t, db)) ends++; } };
+    run(1000, -62); run(400, -28); d.hush(t + 300); run(400, -28); run(400, -62);
+    assert.equal(ends, 1, 'one phrase of 800 ms, not cut by the hush');
+    d.hush(t + 300); run(120, -10); run(400, -62);
+    assert.equal(ends, 1, 'a click right after a count is ignored');
 });
