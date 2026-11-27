@@ -50,7 +50,7 @@ export function pieceAfter(k: number, s: Strand): 'head' | 'divider' | null {
 }
 export interface Geometry { gapTop: number; gapBottom: number; bead: number; height: number }
 export interface Placed { k: number; y: number; piece: 'head' | 'divider' | null; pieceY: number; pieceH: number }
-const PIECE = { head: .46, divider: .38 } as const;
+const PIECE = { head: 1.02, divider: .38 } as const;
 /** Every bead in view while `shown` beads have crossed (a fraction while one is crossing), by the y of its centre. Beads
  * still to count are stacked above the gap and counted ones below it; nothing overlaps at any moment. */
 export function layoutStrand(shown: number, s: Strand, g: Geometry): Placed[] {
@@ -178,12 +178,42 @@ export function beadSwatch(design: TasbihBeads): string {
     return url;
 }
 
+/* ---- Motion ------------------------------------------------------------------------------------------- */
+
+/** How far the next bead is drawn down while a finger rests on the stage, before the tap is counted. */
+export const PRESS = .14;
+export interface Motion { shown: number; vel: number; knock: number; knockVel: number; press: number }
+/** One step of the strand's motion, `dt` seconds long. The bead is pulled like a bead on a cord: it gathers speed (faster
+ * the further behind it is, so quick taps flow), never passes the count, and when it lands its speed knocks the counted
+ * beads below, which spring back. A held finger draws the next bead a little way before the tap. */
+export function slide(m: Motion, o: { target: number; pressed: number; bead: number }, dt: number): Motion & { still: boolean } {
+    let { shown, vel, knock, knockVel, press } = m;
+    const gap = o.target - shown;
+    if (Math.abs(gap) < 1e-4 && Math.abs(vel) < 1e-3) { shown = o.target; vel = 0; }
+    else {
+        const dir = Math.sign(gap), pull = 60 * (1 + Math.min(6, Math.abs(gap)));
+        if (vel * dir < 0) vel = 0; // turned round (an undo while sliding forward): start again from rest
+        vel += dir * pull * dt;
+        vel = dir * Math.min(Math.abs(vel), 14 + Math.abs(gap) * 10);
+        shown += vel * dt;
+        if ((o.target - shown) * dir <= 0) {
+            if (dir > 0) knockVel += Math.min(vel, 14) * o.bead * .09;
+            shown = o.target; vel = 0;
+        }
+    }
+    knockVel += (-700 * knock - 22 * knockVel) * dt; knock += knockVel * dt;
+    if (Math.abs(knock) < .05 && Math.abs(knockVel) < 1) knock = knockVel = 0;
+    press += (o.pressed - press) * Math.min(1, dt * 22);
+    if (Math.abs(press - o.pressed) < .002) press = o.pressed;
+    return { shown, vel, knock, knockVel, press, still: shown === o.target && vel === 0 && knock === 0 && knockVel === 0 && press === o.pressed };
+}
+
 /* ---- The stage ------------------------------------------------------------------------------------------ */
 
 export interface TasbihFrame { key: string; count: number; strand: Strand; beads: TasbihBeads; still: boolean }
 let frame: TasbihFrame | null = null, stage: HTMLElement | null = null, canvas: HTMLCanvasElement | null = null;
 let watch: ResizeObserver | null = null, raf = 0, listening = false;
-let shown = 0, from = 0, target = 0, began = 0, length = 0, endedAt = 0;
+let shown = 0, target = 0, vel = 0, knock = 0, knockVel = 0, press = 0, pressed = 0, last = 0, endedAt = 0;
 let cw = 0, ch = 0, cx = 0, dpr = 1, ground = '15,51,38', geo: Geometry | null = null;
 const reducedMotion = () => !!frame?.still || matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -210,13 +240,20 @@ function drawCord(g: CanvasRenderingContext2D): void {
     round.addColorStop(0, 'rgba(0,0,0,.5)'); round.addColorStop(.4, 'rgba(0,0,0,0)'); round.addColorStop(1, 'rgba(0,0,0,.6)');
     g.fillStyle = round; g.fillRect(cx - w / 2, 0, w, ch);
 }
-/** The divider and the head bead are flattened beads of the strand's own material; the head, where the loop closes, is
- * larger and darker. */
-function drawPiece(g: CanvasRenderingContext2D, p: Placed, d: number, glow: number, design: TasbihBeads): void {
-    const head = p.piece === 'head', w = d * (head ? .9 : .78), h = p.pieceH * .92;
+/** The divider is a flattened bead of the strand's own material. The head, where the loop closes, is the imam of a real
+ * tasbih: a tall bead of the same material, darker, between two small caps. Every piece is drawn at full pixel density. */
+function drawPiece(g: CanvasRenderingContext2D, p: Placed, d: number, glow: number, design: TasbihBeads, dy: number): void {
+    const y = p.pieceY + dy, put = (w: number, h: number, at: number, tone: number) =>
+        g.drawImage(discFor(design, Math.min(330, Math.round(w * dpr)), Math.min(330, Math.round(h * dpr)), tone), cx - w / 2, at - h / 2, w, h);
     g.save();
     if (glow > 0) { g.shadowColor = `rgba(239,220,173,${glow})`; g.shadowBlur = 26; }
-    g.drawImage(discFor(design, Math.min(330, Math.round(w * dpr)), Math.min(170, Math.round(h * dpr)), head ? .6 : .82), cx - w / 2, p.pieceY - h / 2, w, h);
+    if (p.piece === 'divider') put(d * .78, p.pieceH * .92, y, .82);
+    else {
+        const h = p.pieceH, cap = h * .13, body = h - cap * 2 - 4;
+        put(d * .5, body, y, .6);
+        put(d * .46, cap, y - h / 2 + cap / 2 + 1, .7);
+        put(d * .46, cap, y + h / 2 - cap / 2 - 1, .7);
+    }
     g.restore();
 }
 function draw(now: number): void {
@@ -225,23 +262,28 @@ function draw(now: number): void {
     g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, cw, ch);
     drawCord(g);
     const age = (now - endedAt) / 1400, ended = placeOf(f.count, f.strand).ended;
-    for (const p of layoutStrand(shown, f.strand, geo)) {
-        if (p.piece) drawPiece(g, p, d, ended && p.k === target ? (reducedMotion() ? .5 : Math.max(.4, 1 - age)) : 0, f.beads);
-        g.drawImage(sprites[((p.k * 3) % VARIANTS + VARIANTS) % VARIANTS]!, cx - d / 2, p.y - d / 2, d, d);
+    const at = shown + press * PRESS, landed = Math.floor(at);
+    for (const p of layoutStrand(at, f.strand, geo)) {
+        // The counted beads take the knock of the bead that lands on them.
+        const dy = p.k <= landed ? knock : 0, y = p.y + dy;
+        if (p.piece) drawPiece(g, p, d, ended && p.k === target ? (reducedMotion() ? .5 : Math.max(.4, 1 - age)) : 0, f.beads, dy);
+        g.drawImage(sprites[((p.k * 3) % VARIANTS + VARIANTS) % VARIANTS]!, cx - d / 2, y - d / 2, d, d);
         // Beads further from the gap fade into the page, so the eye rests where the count happens.
-        const away = Math.max(geo.gapTop - p.y, p.y - geo.gapBottom, 0) / (d * 4.2);
-        if (away > .12) { g.fillStyle = `rgba(${ground},${Math.min(.72, away * .6).toFixed(3)})`; g.beginPath(); g.arc(cx, p.y, d / 2, 0, 7); g.fill(); }
+        const away = Math.max(geo.gapTop - y, y - geo.gapBottom, 0) / (d * 4.2);
+        if (away > .12) { g.fillStyle = `rgba(${ground},${Math.min(.72, away * .6).toFixed(3)})`; g.beginPath(); g.arc(cx, y, d / 2, 0, 7); g.fill(); }
     }
 }
 function loop(now: number): void {
     raf = 0;
     if (!frame || document.hidden) return;
-    const k = length ? (now - began) / length : 1;
-    shown = k >= 1 ? target : ease(from, target, k);
+    const dt = Math.min(.032, Math.max(0, (now - last) / 1000)); last = now;
+    const s = slide({ shown, vel, knock, knockVel, press }, { target, pressed, bead: geo?.bead ?? 80 }, dt);
+    ({ shown, vel, knock, knockVel, press } = s);
     draw(now);
-    if (k < 1 || now - endedAt < 1400) raf = requestAnimationFrame(loop);
+    if (!s.still || now - endedAt < 1400) raf = requestAnimationFrame(loop);
 }
-function settle(): void { cancelAnimationFrame(raf); raf = 0; shown = from = target; length = 0; draw(performance.now()); }
+function wake(): void { if (!raf) { last = performance.now(); raf = requestAnimationFrame(loop); } }
+function settle(): void { cancelAnimationFrame(raf); raf = 0; shown = target; vel = knock = knockVel = press = pressed = 0; draw(performance.now()); }
 
 /* On a cold launch iOS shows the web view before it has told it the screen's safe areas: every inset reads 0 for a moment
  * and the stage would jump when the real ones arrive. So it stays out of sight until the insets and fonts are in. */
@@ -288,12 +330,18 @@ export function mountTasbih(el: HTMLElement, next: TasbihFrame): void {
         for (const part of [canvas.parentElement!, el.querySelector('.tasbih-words')!]) watch.observe(part);
     }
     const step = place.at - target, now = performance.now();
+    const tap = el.querySelector<HTMLButtonElement>('.tasbih-tap');
+    if (tap && !reducedMotion()) {
+        const hold = (on: boolean) => () => { if (on && tap.disabled) return; pressed = on ? 1 : 0; wake(); };
+        tap.addEventListener('pointerdown', hold(true)); for (const e of ['pointerup', 'pointercancel', 'pointerleave']) tap.addEventListener(e, hold(false));
+    }
     if (!same) { endedAt = -1e6; target = place.at; settle(); return; }
     if (place.ended && !wasEnded) endedAt = now;
     target = place.at;
     if (reducedMotion() || Math.abs(target - shown) > 8) { settle(); return; } // a reset or a long jump is shown at once
-    if (step) { from = shown; began = now; length = 210; }
-    if (!raf) { draw(now); raf = requestAnimationFrame(loop); }
+    // The bead already drawn down by the finger carries on from where it is.
+    if (step > 0 && press > 0) { shown += press * PRESS; vel = Math.max(vel, press * 3); press = pressed = 0; }
+    draw(now); wake();
 }
 export function unmountTasbih(): void {
     watch?.disconnect(); watch = null;

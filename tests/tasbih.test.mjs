@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { initialState, validateState, backup, STATE_VERSION, TASBIH_BEADS } from '../www/js/engine.js';
 import { COUNTERS, LIBRARY, TASBIH_VARIANTS, counter } from '../www/js/adhkar.js';
-import { phoneticFor, cycleFor, markersFor, strandFor, placeOf, pieceAfter, layoutStrand, ease, insetsProvisional } from '../www/js/tasbih.js';
+import { phoneticFor, cycleFor, markersFor, strandFor, placeOf, pieceAfter, layoutStrand, ease, insetsProvisional, slide, PRESS } from '../www/js/tasbih.js';
 import { clickSamples } from '../www/js/bead-sound.js';
 const read = p => readFileSync(new URL(p, import.meta.url), 'utf8');
 const app = read('../src/app.ts'), draws = read('../src/tasbih.ts'), sound = read('../src/bead-sound.ts'), css = read('../public/style.css'), i18n = read('../src/i18n.ts');
@@ -107,4 +107,31 @@ test('the stage takes its ground and ink from the app theme, in light and dark',
     assert.deepEqual(own, []);
     assert.doesNotMatch(draws, /rgba\(5,5,4/);
     assert.match(draws, /attributeFilter: \['data-theme'\]/);
+});
+
+test('Motion: a counted bead slides to the count without passing it, knocks the counted beads, and everything comes to rest', () => {
+    const run = (m, o, secs) => { const path = []; for (let t = 0; t < secs; t += 1 / 60) { m = slide(m, o, 1 / 60); path.push(m); } return path; };
+    const rest = { shown: 0, vel: 0, knock: 0, knockVel: 0, press: 0 };
+    const fwd = run(rest, { target: 1, pressed: 0, bead: 90 }, 1.5);
+    assert.ok(fwd.every(m => m.shown <= 1), 'never past the count');
+    const arrive = fwd.findIndex(m => m.shown === 1);
+    assert.ok(arrive > 5 && arrive < 20, `lands in about a fifth of a second (${arrive} frames)`);
+    assert.ok(fwd.some(m => m.knock > 1), 'the landing knocks the counted beads');
+    assert.ok(fwd.at(-1).still && fwd.at(-1).knock === 0, 'and they settle');
+    for (let i = 1; i < fwd.length; i++) assert.ok(fwd[i].shown >= fwd[i - 1].shown, 'moves one way only');
+    // Quick taps: ten counts at once arrive faster than ten single slides, still without passing the count.
+    const burst = run(rest, { target: 10, pressed: 0, bead: 90 }, 2);
+    assert.ok(burst.findIndex(m => m.shown === 10) < arrive * 10 / 2 && burst.every(m => m.shown <= 10));
+    // Undo slides back without a knock.
+    const back = run({ ...rest, shown: 5 }, { target: 4, pressed: 0, bead: 90 }, 1);
+    assert.ok(back.every(m => m.shown >= 4 && m.knock === 0) && back.at(-1).still);
+    // A held finger draws the next bead part way, and lets it go back.
+    const held = run(rest, { target: 0, pressed: 1, bead: 90 }, .5).at(-1);
+    assert.equal(held.press, 1); assert.ok(PRESS > 0 && PRESS < .25);
+    assert.equal(run(held, { target: 0, pressed: 0, bead: 90 }, .5).at(-1).press, 0);
+});
+test('The head of the strand is an imam bead with caps, drawn in the strand material; no flat gold piece is left', () => {
+    const src = read('../src/tasbih.ts');
+    assert.match(src, /imam/); assert.doesNotMatch(src, /#f6e2a4|#fff4d0/);
+    assert.match(src, /pointerdown/); assert.match(src, /reducedMotion\(\)/);
 });
